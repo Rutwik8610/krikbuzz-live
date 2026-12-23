@@ -10,11 +10,13 @@ import {
   checkHealth,
   createMatch,
   getMatchById,
+  getMatchDeliveries,
   getMatches,
   getMatchesByStatus,
 } from './services/matchApi';
 import type {
   CreateMatchRequest,
+  Delivery,
   HealthCheckResult,
   Match,
   MatchStatus,
@@ -39,15 +41,19 @@ export function App() {
   const [listError, setListError] = useState<string | null>(null);
 
   const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
+  const [selectedDeliveries, setSelectedDeliveries] = useState<Delivery[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
 
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
   const [notification, setNotification] = useState<NotificationState | null>(null);
 
   const matchesSectionRef = useRef<HTMLElement | null>(null);
 
-  const loadDashboardData = useCallback(async (filter: StatusFilter) => {
-    setLoadingMatches(true);
+  const loadDashboardData = useCallback(async (filter: StatusFilter, silent = false) => {
+    if (!silent) {
+      setLoadingMatches(true);
+    }
     setListError(null);
 
     try {
@@ -58,11 +64,15 @@ export function App() {
       setAllMatches(all);
       setDisplayedMatches(filtered);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unable to load matches from backend.';
-      setListError(message);
+      if (!silent) {
+        const message =
+          error instanceof Error ? error.message : 'Unable to load matches from backend.';
+        setListError(message);
+      }
     } finally {
-      setLoadingMatches(false);
+      if (!silent) {
+        setLoadingMatches(false);
+      }
     }
   }, []);
 
@@ -92,17 +102,47 @@ export function App() {
     await loadDashboardData(statusFilter);
   };
 
+  const fetchMatchAndDeliveries = useCallback(async (id: string) => {
+    const [freshMatch, deliveries] = await Promise.all([
+      getMatchById(id),
+      getMatchDeliveries(id),
+    ]);
+    setSelectedMatch(freshMatch);
+    setSelectedDeliveries(deliveries);
+    setDeliveriesError(null);
+  }, []);
+
+  const selectedMatchId = selectedMatch?.id;
+  const selectedMatchStatus = selectedMatch?.status;
+
+  useEffect(() => {
+    if (!selectedMatchId || selectedMatchStatus !== 'LIVE') {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      void fetchMatchAndDeliveries(selectedMatchId)
+        .then(() => loadDashboardData(statusFilter, true))
+        .catch(() => {
+          // Keep existing view if a background poll fails transiently
+        });
+    }, 3000);
+
+    return () => window.clearInterval(intervalId);
+  }, [selectedMatchId, selectedMatchStatus, fetchMatchAndDeliveries, loadDashboardData, statusFilter]);
+
   const handleSelectMatch = async (match: Match) => {
     setSelectedMatch(match);
+    setSelectedDeliveries([]);
+    setDeliveriesError(null);
     setLoadingDetails(true);
     try {
-      const fresh = await getMatchById(match.id);
-      setSelectedMatch(fresh);
+      await fetchMatchAndDeliveries(match.id);
     } catch (error) {
-      setNotification({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'Failed to load match details.',
-      });
+      const message =
+        error instanceof Error ? error.message : 'Failed to load match details.';
+      setDeliveriesError(message);
+      setNotification({ type: 'error', message });
     } finally {
       setLoadingDetails(false);
     }
@@ -110,15 +150,16 @@ export function App() {
 
   const handleRefreshMatch = async (id: string) => {
     setLoadingDetails(true);
+    setDeliveriesError(null);
     try {
-      const fresh = await getMatchById(id);
-      setSelectedMatch(fresh);
+      await fetchMatchAndDeliveries(id);
+      await loadDashboardData(statusFilter);
       setNotification({ type: 'success', message: 'Match details refreshed.' });
     } catch (error) {
-      setNotification({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'Failed to refresh match details.',
-      });
+      const message =
+        error instanceof Error ? error.message : 'Failed to refresh match details.';
+      setDeliveriesError(message);
+      setNotification({ type: 'error', message });
     } finally {
       setLoadingDetails(false);
     }
@@ -237,8 +278,14 @@ export function App() {
 
       <MatchDetailsModal
         match={selectedMatch}
+        deliveries={selectedDeliveries}
         loading={loadingDetails}
-        onClose={() => setSelectedMatch(null)}
+        deliveriesError={deliveriesError}
+        onClose={() => {
+          setSelectedMatch(null);
+          setSelectedDeliveries([]);
+          setDeliveriesError(null);
+        }}
         onRefresh={handleRefreshMatch}
       />
     </div>

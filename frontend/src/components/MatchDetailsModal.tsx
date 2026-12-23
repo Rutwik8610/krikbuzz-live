@@ -1,22 +1,58 @@
-import { Calendar, MapPin, RefreshCw, Shield, X } from 'lucide-react';
-import type { Match } from '../types/match';
+import { Calendar, Loader2, MapPin, RefreshCw, Shield, X } from 'lucide-react';
+import type { Delivery, Match } from '../types/match';
+import { deriveInningsSummary } from '../utils/matchStats';
 
 interface MatchDetailsModalProps {
   match: Match | null;
+  deliveries: Delivery[];
   loading: boolean;
+  deliveriesError: string | null;
   onClose: () => void;
   onRefresh: (id: string) => void;
 }
 
+function formatDeliveryBadge(delivery: Delivery): { label: string; style: string } {
+  if (delivery.isWicket) {
+    return { label: 'W', style: 'bg-rose-500/20 text-rose-300 ring-rose-500/40' };
+  }
+  if (delivery.extraType === 'WIDE') {
+    return { label: `${delivery.extras}WD`, style: 'bg-amber-500/15 text-amber-300 ring-amber-500/30' };
+  }
+  if (delivery.extraType === 'NO_BALL') {
+    const total = delivery.runsScored + delivery.extras;
+    return { label: `${total}NB`, style: 'bg-amber-500/15 text-amber-300 ring-amber-500/30' };
+  }
+  if (delivery.extraType === 'BYE') {
+    return { label: `${delivery.extras}B`, style: 'bg-sky-500/15 text-sky-300 ring-sky-500/30' };
+  }
+  if (delivery.extraType === 'LEG_BYE') {
+    return { label: `${delivery.extras}LB`, style: 'bg-sky-500/15 text-sky-300 ring-sky-500/30' };
+  }
+  if (delivery.runsScored === 6) {
+    return { label: '6', style: 'bg-emerald-500/20 text-emerald-300 ring-emerald-500/40' };
+  }
+  if (delivery.runsScored === 4) {
+    return { label: '4', style: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30' };
+  }
+  return {
+    label: String(delivery.runsScored),
+    style: 'bg-slate-800 text-slate-200 ring-slate-700',
+  };
+}
+
 export function MatchDetailsModal({
   match,
+  deliveries,
   loading,
+  deliveriesError,
   onClose,
   onRefresh,
 }: MatchDetailsModalProps) {
   if (!match) {
     return null;
   }
+
+  const summary = deriveInningsSummary(match, deliveries);
 
   return (
     <div
@@ -25,14 +61,17 @@ export function MatchDetailsModal({
       aria-modal="true"
       aria-labelledby="match-details-title"
     >
-      <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
             <div className="flex items-center gap-2">
               <span className="rounded-md bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-300">
                 {match.matchType}
               </span>
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30">
+                {match.status === 'LIVE' && (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                )}
                 {match.status}
               </span>
             </div>
@@ -116,6 +155,172 @@ export function MatchDetailsModal({
             </dd>
           </div>
         </dl>
+
+        <div className="mt-6 space-y-5">
+          {deliveriesError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
+            >
+              {deliveriesError}
+            </div>
+          )}
+
+          {loading && deliveries.length === 0 ? (
+            <div className="flex items-center justify-center rounded-xl border border-slate-800 bg-slate-950/40 py-8">
+              <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
+              <span className="ml-2.5 text-sm text-slate-300">Loading ball-by-ball stats...</span>
+            </div>
+          ) : deliveries.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-4 py-6 text-center text-sm text-slate-400">
+              No deliveries recorded yet for this match.
+            </div>
+          ) : (
+            <>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h4 className="text-sm font-semibold text-white">
+                    {summary.battingTeam} — Batting (Innings {summary.innings})
+                  </h4>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-slate-400">
+                        <th className="pb-2 pr-3 font-medium">Batter</th>
+                        <th className="pb-2 px-2 text-right font-medium">R</th>
+                        <th className="pb-2 px-2 text-right font-medium">B</th>
+                        <th className="pb-2 px-2 text-right font-medium">4s</th>
+                        <th className="pb-2 px-2 text-right font-medium">6s</th>
+                        <th className="pb-2 pl-2 text-right font-medium">SR</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {summary.batsmen.map((batter) => (
+                        <tr key={batter.name}>
+                          <td className="py-2 pr-3">
+                            <span className="font-medium text-white">
+                              {batter.name}
+                              {batter.isCurrent ? ' *' : ''}
+                            </span>
+                            <span className="block text-[11px] text-slate-400">
+                              {batter.isOut
+                                ? `out (${batter.wicketType ?? 'WICKET'})`
+                                : batter.isCurrent
+                                  ? 'striker'
+                                  : 'not out'}
+                            </span>
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono font-semibold text-white">
+                            {batter.runs}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono text-slate-300">
+                            {batter.ballsFaced}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono text-slate-300">
+                            {batter.fours}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono text-slate-300">
+                            {batter.sixes}
+                          </td>
+                          <td className="py-2 pl-2 text-right font-mono text-slate-300">
+                            {batter.strikeRate.toFixed(1)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-semibold text-white">
+                    {summary.bowlingTeam} — Bowling
+                  </h4>
+                  {summary.currentBowler && (
+                    <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+                      Current: {summary.currentBowler.name}
+                    </span>
+                  )}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-slate-400">
+                        <th className="pb-2 pr-3 font-medium">Bowler</th>
+                        <th className="pb-2 px-2 text-right font-medium">O</th>
+                        <th className="pb-2 px-2 text-right font-medium">M</th>
+                        <th className="pb-2 px-2 text-right font-medium">R</th>
+                        <th className="pb-2 px-2 text-right font-medium">W</th>
+                        <th className="pb-2 pl-2 text-right font-medium">Econ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {summary.bowlers.map((bowler) => (
+                        <tr key={bowler.name}>
+                          <td className="py-2 pr-3 font-medium text-white">
+                            {bowler.name}
+                            {bowler.isCurrent ? ' *' : ''}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono text-slate-300">
+                            {bowler.overs}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono text-slate-300">
+                            {bowler.maidens}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono text-slate-300">
+                            {bowler.runsConceded}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono font-semibold text-white">
+                            {bowler.wickets}
+                          </td>
+                          <td className="py-2 pl-2 text-right font-mono text-slate-300">
+                            {bowler.economy.toFixed(2)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {summary.recentDeliveries.length > 0 && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <h4 className="mb-3 text-sm font-semibold text-white">Recent Deliveries</h4>
+                  <ul className="space-y-2">
+                    {summary.recentDeliveries.map((d) => {
+                      const badge = formatDeliveryBadge(d);
+                      return (
+                        <li
+                          key={d.id}
+                          className="flex items-start gap-3 rounded-lg border border-slate-800/70 bg-slate-900/60 px-3 py-2 text-xs"
+                        >
+                          <span className="mt-0.5 w-10 shrink-0 font-mono text-slate-400">
+                            {d.overNumber}.{d.ballNumber}
+                          </span>
+                          <span
+                            className={`inline-flex h-6 min-w-8 shrink-0 items-center justify-center rounded-md px-1.5 font-mono text-xs font-bold ring-1 ${badge.style}`}
+                          >
+                            {badge.label}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium text-slate-200">
+                              {d.bowler} to {d.batsman}
+                            </p>
+                            {d.commentary && (
+                              <p className="mt-0.5 text-slate-400">{d.commentary}</p>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

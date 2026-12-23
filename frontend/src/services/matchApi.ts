@@ -1,6 +1,7 @@
 import type {
   ApiErrorResponse,
   CreateMatchRequest,
+  Delivery,
   HealthCheckResult,
   Match,
   MatchStatus,
@@ -66,6 +67,10 @@ export function getMatchesByStatus(status: MatchStatus): Promise<Match[]> {
 
 export function getMatchById(id: string): Promise<Match> {
   return request<Match>(`/api/matches/${encodeURIComponent(id)}`);
+}
+
+export function getMatchDeliveries(matchId: string): Promise<Delivery[]> {
+  return request<Delivery[]>(`/api/matches/${encodeURIComponent(matchId)}/deliveries`);
 }
 
 export function createMatch(payload: CreateMatchRequest): Promise<Match> {
