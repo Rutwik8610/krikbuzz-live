@@ -24,6 +24,16 @@ public class GlobalExceptionHandler {
 		return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage(), null);
 	}
 
+	@ExceptionHandler(MatchCompletedException.class)
+	public ResponseEntity<ApiErrorResponse> handleMatchCompleted(MatchCompletedException ex) {
+		return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage(), null);
+	}
+
+	@ExceptionHandler(InvalidDeliveryException.class)
+	public ResponseEntity<ApiErrorResponse> handleInvalidDelivery(InvalidDeliveryException ex) {
+		return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
+	}
+
 	@ExceptionHandler(InvalidMatchConfigurationException.class)
 	public ResponseEntity<ApiErrorResponse> handleInvalidMatchConfiguration(
 			InvalidMatchConfigurationException ex) {
