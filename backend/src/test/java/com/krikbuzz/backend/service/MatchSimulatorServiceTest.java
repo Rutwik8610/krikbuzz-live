@@ -120,9 +120,12 @@ class MatchSimulatorServiceTest {
 
 		for (int i = 0; i < 200; i++) {
 			RecordDeliveryRequest delivery = simulatorService.generateRealisticDelivery(match, seeded);
+			assertNotNull(delivery.nonStriker());
+			assertEquals(false, delivery.batsman().equalsIgnoreCase(delivery.nonStriker()));
 			if (delivery.isWicket()) {
 				sawWicket = true;
 				assertNotNull(delivery.wicketType());
+				assertNotNull(delivery.dismissedBatsman());
 			}
 			if (delivery.extraType() != ExtraType.NONE) {
 				sawExtra = true;
@@ -136,5 +139,27 @@ class MatchSimulatorServiceTest {
 		assertTrue(sawWicket);
 		assertTrue(sawExtra);
 		assertTrue(sawBoundary);
+	}
+
+	@Test
+	void simulatorPreservesMidOverBowlerAndAvoidsConsecutiveOversBySameBowler() {
+		Match midOver = new Match("India", "Australia", "Wankhede Stadium", MatchType.T20);
+		midOver.setId(MatchSimulatorService.DEMO_MATCH_ID);
+		midOver.setTeamAOvers(0.3);
+		midOver.setCurrentBowler("Pat Cummins");
+
+		RecordDeliveryRequest midOverDelivery =
+				simulatorService.generateRealisticDelivery(midOver, new Random(1L));
+		assertEquals("Pat Cummins", midOverDelivery.bowler());
+
+		Match newOver = new Match("India", "Australia", "Wankhede Stadium", MatchType.T20);
+		newOver.setId(MatchSimulatorService.DEMO_MATCH_ID);
+		newOver.setTeamAOvers(1.0);
+		newOver.setCurrentBowler(null);
+		newOver.setLastCompletedOverBowler("Pat Cummins");
+
+		RecordDeliveryRequest newOverDelivery =
+				simulatorService.generateRealisticDelivery(newOver, new Random(1L));
+		assertEquals(false, "Pat Cummins".equalsIgnoreCase(newOverDelivery.bowler()));
 	}
 }
