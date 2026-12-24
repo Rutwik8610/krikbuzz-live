@@ -25,4 +25,12 @@ public interface MatchRepository extends MongoRepository<Match, String> {
 	 * @return matching matches ordered by {@code createdAt} descending
 	 */
 	List<Match> findByStatusOrderByCreatedAtDesc(MatchStatus status);
+
+	/**
+	 * Counts matches currently in the given {@link MatchStatus}.
+	 *
+	 * @param status match lifecycle status
+	 * @return match count
+	 */
+	long countByStatus(MatchStatus status);
 }

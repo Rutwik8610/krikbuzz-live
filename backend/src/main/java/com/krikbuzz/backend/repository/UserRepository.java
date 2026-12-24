@@ -1,6 +1,7 @@
 package com.krikbuzz.backend.repository;
 
 import com.krikbuzz.backend.model.User;
+import com.krikbuzz.backend.model.UserRole;
 import java.util.Optional;
 import org.springframework.data.mongodb.repository.MongoRepository;
 
@@ -24,4 +25,12 @@ public interface UserRepository extends MongoRepository<User, String> {
 	 * @return {@code true} if a matching user exists, {@code false} otherwise
 	 */
 	boolean existsByEmail(String email);
+
+	/**
+	 * Counts users assigned to a specific {@link UserRole}.
+	 *
+	 * @param role authorization role
+	 * @return user count
+	 */
+	long countByRole(UserRole role);
 }

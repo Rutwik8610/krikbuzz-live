@@ -212,3 +212,76 @@ export function deriveInningsSummary(
     recentDeliveries,
   };
 }
+
+export interface MatchPerformerHighlight {
+  label: string;
+  name: string;
+  team: string;
+  statLine: string;
+}
+
+export function deriveAllInningsSummaries(match: Match, deliveries: Delivery[]): InningsSummary[] {
+  const inningsNumbers = Array.from(new Set(deliveries.map((d) => d.innings))).sort((a, b) => a - b);
+  return inningsNumbers.map((inn) => deriveInningsSummary(match, deliveries, inn));
+}
+
+export function deriveTopPerformer(
+  match: Match,
+  summaries: InningsSummary[],
+): MatchPerformerHighlight | null {
+  let bestBowler: { name: string; team: string; wickets: number; runs: number; overs: string } | null =
+    null;
+  let bestBatter: { name: string; team: string; runs: number; balls: number } | null = null;
+
+  for (const s of summaries) {
+    for (const b of s.bowlers) {
+      if (
+        !bestBowler ||
+        b.wickets > bestBowler.wickets ||
+        (b.wickets === bestBowler.wickets && b.runsConceded < bestBowler.runs)
+      ) {
+        bestBowler = {
+          name: b.name,
+          team: s.bowlingTeam,
+          wickets: b.wickets,
+          runs: b.runsConceded,
+          overs: b.overs,
+        };
+      }
+    }
+    for (const bat of s.batsmen) {
+      if (
+        !bestBatter ||
+        bat.runs > bestBatter.runs ||
+        (bat.runs === bestBatter.runs && bat.ballsFaced < bestBatter.balls)
+      ) {
+        bestBatter = {
+          name: bat.name,
+          team: s.battingTeam,
+          runs: bat.runs,
+          balls: bat.ballsFaced,
+        };
+      }
+    }
+  }
+
+  if (bestBowler && (bestBowler.wickets >= 3 || !bestBatter || bestBowler.wickets * 20 >= bestBatter.runs)) {
+    return {
+      label: match.status === 'COMPLETED' ? 'Player of the Match' : 'Top Performer',
+      name: bestBowler.name,
+      team: bestBowler.team,
+      statLine: `${bestBowler.wickets}/${bestBowler.runs} (${bestBowler.overs})`,
+    };
+  }
+
+  if (bestBatter) {
+    return {
+      label: match.status === 'COMPLETED' ? 'Player of the Match' : 'Top Performer',
+      name: bestBatter.name,
+      team: bestBatter.team,
+      statLine: `${bestBatter.runs} (${bestBatter.balls})`,
+    };
+  }
+
+  return null;
+}

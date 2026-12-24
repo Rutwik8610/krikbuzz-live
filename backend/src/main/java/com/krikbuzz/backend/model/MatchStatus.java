@@ -6,5 +6,6 @@ package com.krikbuzz.backend.model;
 public enum MatchStatus {
 	UPCOMING,
 	LIVE,
-	COMPLETED
+	COMPLETED,
+	CANCELLED
 }

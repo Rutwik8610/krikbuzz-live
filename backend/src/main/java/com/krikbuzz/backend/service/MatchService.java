@@ -2,10 +2,14 @@ package com.krikbuzz.backend.service;
 
 import com.krikbuzz.backend.dto.CreateMatchRequest;
 import com.krikbuzz.backend.dto.MatchResponse;
+import com.krikbuzz.backend.dto.UpdateMatchRequest;
 import com.krikbuzz.backend.exception.InvalidMatchConfigurationException;
 import com.krikbuzz.backend.exception.MatchNotFoundException;
+import com.krikbuzz.backend.exception.ResourceConflictException;
 import com.krikbuzz.backend.model.Match;
 import com.krikbuzz.backend.model.MatchStatus;
+import com.krikbuzz.backend.model.MatchType;
+import com.krikbuzz.backend.model.TossDecision;
 import com.krikbuzz.backend.repository.MatchRepository;
 import java.util.List;
 import org.springframework.data.domain.Sort;
@@ -34,14 +38,95 @@ public class MatchService {
 		String teamB = request.teamB().trim();
 		String venue = request.venue().trim();
 
+		validateDistinctTeams(teamA, teamB);
+
+		Match match = new Match(teamA, teamB, venue, request.matchType());
+		applyTossDetails(match, teamA, teamB, request.tossWinner(), request.tossDecision());
+
+		Match saved = matchRepository.save(match);
+		return MatchResponse.from(saved);
+	}
+
+	/**
+	 * Updates an {@link MatchStatus#UPCOMING} match's teams, venue, format, and toss details.
+	 *
+	 * @param id match identifier
+	 * @param request validated update payload
+	 * @return updated match DTO
+	 */
+	public MatchResponse updateUpcomingMatch(String id, UpdateMatchRequest request) {
+		Match match = findMatchOrThrow(id);
+		if (match.getStatus() != MatchStatus.UPCOMING) {
+			throw new ResourceConflictException("Only UPCOMING matches can be edited");
+		}
+
+		String teamA = request.teamA().trim();
+		String teamB = request.teamB().trim();
+		String venue = request.venue().trim();
+		validateDistinctTeams(teamA, teamB);
+
+		match.setTeamA(teamA);
+		match.setTeamB(teamB);
+		match.setVenue(venue);
+		match.setMatchType(request.matchType());
+		match.setTossWinner(null);
+		match.setTossDecision(null);
+		applyTossDetails(match, teamA, teamB, request.tossWinner(), request.tossDecision());
+
+		Match saved = matchRepository.save(match);
+		return MatchResponse.from(saved);
+	}
+
+	/**
+	 * Transitions an {@link MatchStatus#UPCOMING} match to {@link MatchStatus#LIVE}.
+	 *
+	 * @param id match identifier
+	 * @return updated match DTO
+	 */
+	public MatchResponse startMatch(String id) {
+		Match match = findMatchOrThrow(id);
+		if (match.getStatus() != MatchStatus.UPCOMING) {
+			throw new ResourceConflictException("Only UPCOMING matches can be started");
+		}
+		match.setStatus(MatchStatus.LIVE);
+		return MatchResponse.from(matchRepository.save(match));
+	}
+
+	/**
+	 * Cancels an {@link MatchStatus#UPCOMING} match.
+	 *
+	 * @param id match identifier
+	 * @return updated match DTO
+	 */
+	public MatchResponse cancelMatch(String id) {
+		Match match = findMatchOrThrow(id);
+		if (match.getStatus() != MatchStatus.UPCOMING) {
+			throw new ResourceConflictException("Only UPCOMING matches can be cancelled");
+		}
+		match.setStatus(MatchStatus.CANCELLED);
+		match.setResult("Match cancelled");
+		return MatchResponse.from(matchRepository.save(match));
+	}
+
+	private Match findMatchOrThrow(String id) {
+		return matchRepository.findById(id)
+				.orElseThrow(() -> new MatchNotFoundException("Match not found with id: " + id));
+	}
+
+	private static void validateDistinctTeams(String teamA, String teamB) {
 		if (teamA.equalsIgnoreCase(teamB)) {
 			throw new InvalidMatchConfigurationException("Team A and Team B must be different");
 		}
+	}
 
-		Match match = new Match(teamA, teamB, venue, request.matchType());
-
-		if (request.tossWinner() != null && !request.tossWinner().isBlank()) {
-			String tossWinner = request.tossWinner().trim();
+	private static void applyTossDetails(
+			Match match,
+			String teamA,
+			String teamB,
+			String rawTossWinner,
+			TossDecision tossDecision) {
+		if (rawTossWinner != null && !rawTossWinner.isBlank()) {
+			String tossWinner = rawTossWinner.trim();
 			if (!tossWinner.equalsIgnoreCase(teamA) && !tossWinner.equalsIgnoreCase(teamB)) {
 				throw new InvalidMatchConfigurationException(
 						"Toss winner must be either Team A or Team B");
@@ -49,16 +134,13 @@ public class MatchService {
 			match.setTossWinner(tossWinner);
 		}
 
-		if (request.tossDecision() != null) {
+		if (tossDecision != null) {
 			if (match.getTossWinner() == null) {
 				throw new InvalidMatchConfigurationException(
 						"Toss winner is required when toss decision is provided");
 			}
-			match.setTossDecision(request.tossDecision());
+			match.setTossDecision(tossDecision);
 		}
-
-		Match saved = matchRepository.save(match);
-		return MatchResponse.from(saved);
 	}
 
 	/**

@@ -1,6 +1,6 @@
 export type MatchType = 'T20' | 'ODI' | 'TEST';
 
-export type MatchStatus = 'UPCOMING' | 'LIVE' | 'COMPLETED';
+export type MatchStatus = 'UPCOMING' | 'LIVE' | 'COMPLETED' | 'CANCELLED';
 
 export type TossDecision = 'BAT' | 'BOWL';
 
@@ -116,6 +116,25 @@ export interface MatchUpdateEvent {
   targetScore: number | null;
   result: string | null;
   timestamp: string;
+}
+
+export interface UpdateMatchRequest {
+  teamA: string;
+  teamB: string;
+  venue: string;
+  matchType: MatchType;
+  tossWinner?: string;
+  tossDecision?: TossDecision;
+}
+
+export interface AdminOverview {
+  totalMatches: number;
+  liveMatches: number;
+  upcomingMatches: number;
+  completedMatches: number;
+  cancelledMatches: number;
+  totalUsers: number;
+  recentMatches: Match[];
 }
 
 export type SocketConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
