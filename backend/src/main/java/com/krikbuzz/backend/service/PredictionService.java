@@ -44,12 +44,12 @@ import org.springframework.stereotype.Service;
 @Service
 public class PredictionService {
 
-	public static final int POINTS_MATCH_WINNER = 50;
-	public static final int POINTS_TOP_BATSMAN = 40;
-	public static final int POINTS_HIGHEST_WICKET_TAKER = 40;
-	public static final int POINTS_TOTAL_RUNS_EXACT = 60;
-	public static final int POINTS_TOTAL_RUNS_CLOSE_10 = 35;
-	public static final int POINTS_TOTAL_RUNS_CLOSE_25 = 15;
+	public static final int POINTS_MATCH_WINNER = 20;
+	public static final int POINTS_TOP_BATSMAN = 20;
+	public static final int POINTS_HIGHEST_WICKET_TAKER = 20;
+	public static final int POINTS_TOTAL_RUNS_EXACT = 20;
+	public static final int POINTS_TOTAL_RUNS_CLOSE_10 = 10;
+	public static final int POINTS_TOTAL_RUNS_CLOSE_25 = 5;
 
 	private static final Pattern RANGE_PATTERN = Pattern.compile("^(\\d+)-(\\d+)$");
 	private static final Pattern PLUS_PATTERN = Pattern.compile("^(\\d+)\\+$");
