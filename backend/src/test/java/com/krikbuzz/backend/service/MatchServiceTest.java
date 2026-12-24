@@ -10,8 +10,10 @@ import static org.mockito.Mockito.when;
 
 import com.krikbuzz.backend.dto.CreateMatchRequest;
 import com.krikbuzz.backend.dto.MatchResponse;
+import com.krikbuzz.backend.dto.UpdateMatchRequest;
 import com.krikbuzz.backend.exception.InvalidMatchConfigurationException;
 import com.krikbuzz.backend.exception.MatchNotFoundException;
+import com.krikbuzz.backend.exception.ResourceConflictException;
 import com.krikbuzz.backend.model.Match;
 import com.krikbuzz.backend.model.MatchStatus;
 import com.krikbuzz.backend.model.MatchType;
@@ -116,5 +118,25 @@ class MatchServiceTest {
 
 		assertEquals(1, matches.size());
 		assertEquals(MatchStatus.LIVE, matches.getFirst().status());
+	}
+
+	@Test
+	void updateStartAndCancelEnforceUpcomingStatus() {
+		Match upcoming = new Match("India", "Australia", "MCG", MatchType.T20);
+		upcoming.setId("m-up");
+		when(matchRepository.findById("m-up")).thenReturn(Optional.of(upcoming));
+		when(matchRepository.save(any(Match.class))).thenAnswer(inv -> inv.getArgument(0));
+
+		MatchResponse updated = matchService.updateUpcomingMatch("m-up",
+				new UpdateMatchRequest("India", "England", "Lord's", MatchType.ODI, "India", TossDecision.BAT));
+		assertEquals("England", updated.teamB());
+		assertEquals("Lord's", updated.venue());
+
+		MatchResponse started = matchService.startMatch("m-up");
+		assertEquals(MatchStatus.LIVE, started.status());
+
+		assertThrows(ResourceConflictException.class, () -> matchService.cancelMatch("m-up"));
+		assertThrows(ResourceConflictException.class, () -> matchService.updateUpcomingMatch("m-up",
+				new UpdateMatchRequest("India", "England", "Lord's", MatchType.ODI, null, null)));
 	}
 }

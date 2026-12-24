@@ -9,13 +9,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.krikbuzz.backend.model.Match;
 import com.krikbuzz.backend.model.MatchStatus;
 import com.krikbuzz.backend.model.MatchType;
+import com.krikbuzz.backend.model.User;
+import com.krikbuzz.backend.model.UserRole;
 import com.krikbuzz.backend.repository.BallRepository;
 import com.krikbuzz.backend.repository.MatchRepository;
+import com.krikbuzz.backend.security.JwtService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -35,7 +40,18 @@ class DeliveryControllerIntegrationTest {
 	@Autowired
 	private BallRepository ballRepository;
 
+	@Autowired
+	private JwtService jwtService;
+
 	private String createdMatchId;
+	private String adminToken;
+
+	@BeforeEach
+	void setUpAdminToken() {
+		User admin = new User("admin", "admin@krikbuzz.local", "$2a$10$hash", UserRole.ADMIN);
+		admin.setId("admin-1");
+		adminToken = jwtService.generateToken(admin);
+	}
 
 	@AfterEach
 	void cleanUp() {
@@ -64,6 +80,7 @@ class DeliveryControllerIntegrationTest {
 				""";
 
 		mockMvc.perform(post("/api/matches/{matchId}/deliveries", createdMatchId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(firstDelivery))
 				.andExpect(status().isCreated())
@@ -89,6 +106,7 @@ class DeliveryControllerIntegrationTest {
 				""";
 
 		mockMvc.perform(post("/api/matches/{matchId}/deliveries", createdMatchId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(secondInningsDelivery))
 				.andExpect(status().isCreated())
@@ -141,6 +159,7 @@ class DeliveryControllerIntegrationTest {
 				""";
 
 		mockMvc.perform(post("/api/matches/{matchId}/deliveries", createdMatchId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(delivery))
 				.andExpect(status().isConflict())
