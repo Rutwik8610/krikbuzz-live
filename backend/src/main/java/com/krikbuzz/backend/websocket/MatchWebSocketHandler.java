@@ -1,0 +1,121 @@
+package com.krikbuzz.backend.websocket;
+
+import com.krikbuzz.backend.dto.MatchUpdateEvent;
+import java.io.IOException;
+import java.net.URI;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * WebSocket handler managing per-match subscriptions on {@code /ws/matches/{matchId}}
+ * and broadcasting {@link MatchUpdateEvent} payloads as JSON text frames.
+ */
+@Component
+public class MatchWebSocketHandler extends TextWebSocketHandler implements MatchUpdatePublisher {
+
+	private static final Logger log = LoggerFactory.getLogger(MatchWebSocketHandler.class);
+
+	private final ObjectMapper objectMapper;
+	private final ConcurrentHashMap<String, Set<WebSocketSession>> sessionsByMatch = new ConcurrentHashMap<>();
+
+	public MatchWebSocketHandler(ObjectMapper objectMapper) {
+		this.objectMapper = objectMapper;
+	}
+
+	@Override
+	public void afterConnectionEstablished(WebSocketSession session) throws Exception {
+		String matchId = extractMatchId(session.getUri());
+		if (matchId == null || matchId.isBlank()) {
+			session.close(CloseStatus.BAD_DATA);
+			return;
+		}
+		sessionsByMatch.computeIfAbsent(matchId, id -> ConcurrentHashMap.newKeySet()).add(session);
+		log.debug("WebSocket connected for match {} (session={})", matchId, session.getId());
+	}
+
+	@Override
+	public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+		removeSession(session);
+	}
+
+	@Override
+	public void handleTransportError(WebSocketSession session, Throwable exception) {
+		log.warn("WebSocket transport error for session {}", session.getId(), exception);
+		removeSession(session);
+	}
+
+	@Override
+	public void publishMatchUpdate(MatchUpdateEvent event) {
+		if (event == null || event.matchId() == null) {
+			return;
+		}
+		Set<WebSocketSession> sessions = sessionsByMatch.get(event.matchId());
+		if (sessions == null || sessions.isEmpty()) {
+			return;
+		}
+
+		String payload;
+		try {
+			payload = objectMapper.writeValueAsString(event);
+		} catch (Exception ex) {
+			log.error("Failed to serialize MatchUpdateEvent for match {}", event.matchId(), ex);
+			return;
+		}
+
+		TextMessage message = new TextMessage(payload);
+		for (WebSocketSession session : sessions) {
+			if (!session.isOpen()) {
+				sessions.remove(session);
+				continue;
+			}
+			try {
+				synchronized (session) {
+					if (session.isOpen()) {
+						session.sendMessage(message);
+					}
+				}
+			} catch (IOException ex) {
+				log.warn("Failed sending WebSocket update to session {} for match {}",
+						session.getId(), event.matchId(), ex);
+				sessions.remove(session);
+			}
+		}
+	}
+
+	int getActiveSessionCount(String matchId) {
+		Set<WebSocketSession> sessions = sessionsByMatch.get(matchId);
+		return sessions == null ? 0 : sessions.size();
+	}
+
+	private void removeSession(WebSocketSession session) {
+		String matchId = extractMatchId(session.getUri());
+		if (matchId == null) {
+			return;
+		}
+		sessionsByMatch.computeIfPresent(matchId, (id, sessions) -> {
+			sessions.remove(session);
+			return sessions.isEmpty() ? null : sessions;
+		});
+		log.debug("WebSocket disconnected for match {} (session={})", matchId, session.getId());
+	}
+
+	static String extractMatchId(URI uri) {
+		if (uri == null || uri.getPath() == null) {
+			return null;
+		}
+		String path = uri.getPath();
+		int lastSlash = path.lastIndexOf('/');
+		if (lastSlash < 0 || lastSlash == path.length() - 1) {
+			return null;
+		}
+		return path.substring(lastSlash + 1);
+	}
+}
