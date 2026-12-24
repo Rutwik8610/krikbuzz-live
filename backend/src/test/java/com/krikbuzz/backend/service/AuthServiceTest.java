@@ -8,12 +8,17 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.krikbuzz.backend.dto.AuthResponse;
+import com.krikbuzz.backend.dto.LoginRequest;
 import com.krikbuzz.backend.dto.RegisterRequest;
 import com.krikbuzz.backend.dto.RegisterResponse;
 import com.krikbuzz.backend.exception.DuplicateEmailException;
+import com.krikbuzz.backend.exception.InvalidCredentialsException;
 import com.krikbuzz.backend.model.User;
 import com.krikbuzz.backend.model.UserRole;
 import com.krikbuzz.backend.repository.UserRepository;
+import com.krikbuzz.backend.security.JwtService;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -34,6 +39,9 @@ class AuthServiceTest {
 
 	@Mock
 	private PasswordEncoder passwordEncoder;
+
+	@Mock
+	private JwtService jwtService;
 
 	@InjectMocks
 	private AuthService authService;
@@ -85,5 +93,34 @@ class AuthServiceTest {
 		when(userRepository.save(any(User.class))).thenThrow(new DuplicateKeyException("duplicate key"));
 
 		assertThrows(DuplicateEmailException.class, () -> authService.register(request));
+	}
+
+	@Test
+	void loginReturnsBearerTokenForValidCredentials() {
+		User user = new User("virat_fan", "virat@example.com", "$2a$10$encodedHash", UserRole.FAN);
+		user.setId("user-123");
+		when(userRepository.findByEmail("virat@example.com")).thenReturn(Optional.of(user));
+		when(passwordEncoder.matches("StrongPass123!", "$2a$10$encodedHash")).thenReturn(true);
+		when(jwtService.generateToken(user)).thenReturn("jwt-token-value");
+		when(jwtService.getExpirationMs()).thenReturn(86400000L);
+
+		AuthResponse response = authService.login(new LoginRequest("Virat@Example.com", "StrongPass123!"));
+
+		assertEquals("jwt-token-value", response.accessToken());
+		assertEquals("Bearer", response.tokenType());
+		assertEquals("virat@example.com", response.user().email());
+	}
+
+	@Test
+	void loginThrowsInvalidCredentialsWhenUserMissingOrPasswordMismatch() {
+		when(userRepository.findByEmail("missing@example.com")).thenReturn(Optional.empty());
+		assertThrows(InvalidCredentialsException.class,
+				() -> authService.login(new LoginRequest("missing@example.com", "Pass123!")));
+
+		User user = new User("virat_fan", "virat@example.com", "$2a$10$encodedHash", UserRole.FAN);
+		when(userRepository.findByEmail("virat@example.com")).thenReturn(Optional.of(user));
+		when(passwordEncoder.matches("WrongPass!", "$2a$10$encodedHash")).thenReturn(false);
+		assertThrows(InvalidCredentialsException.class,
+				() -> authService.login(new LoginRequest("virat@example.com", "WrongPass!")));
 	}
 }
