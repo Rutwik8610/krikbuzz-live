@@ -4,6 +4,8 @@ import com.krikbuzz.backend.dto.ChatMessageResponse;
 import com.krikbuzz.backend.dto.ChatWebSocketEvent;
 import com.krikbuzz.backend.dto.CommentaryResponse;
 import com.krikbuzz.backend.dto.CommentaryWebSocketEvent;
+import com.krikbuzz.backend.dto.InningsSummaryResponse;
+import com.krikbuzz.backend.dto.InningsSummaryWebSocketEvent;
 import com.krikbuzz.backend.dto.MatchUpdateEvent;
 import java.io.IOException;
 import java.net.URI;
@@ -78,6 +80,14 @@ public class MatchWebSocketHandler extends TextWebSocketHandler implements Match
 			return;
 		}
 		broadcast(matchId, CommentaryWebSocketEvent.of(commentary));
+	}
+
+	@Override
+	public void publishInningsSummary(String matchId, InningsSummaryResponse summary) {
+		if (matchId == null || summary == null) {
+			return;
+		}
+		broadcast(matchId, InningsSummaryWebSocketEvent.of(summary));
 	}
 
 	private void broadcast(String matchId, Object payloadObject) {

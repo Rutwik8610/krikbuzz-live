@@ -40,6 +40,7 @@ public class ScoringService {
 	private final MatchUpdatePublisher matchUpdatePublisher;
 	private final LiveCommentaryService liveCommentaryService;
 	private final PredictionService predictionService;
+	private final InningsSummaryService inningsSummaryService;
 	private final ConcurrentHashMap<String, ReentrantLock> matchLocks = new ConcurrentHashMap<>();
 
 	public ScoringService(
@@ -48,13 +49,15 @@ public class ScoringService {
 			MongoOperations mongoOperations,
 			MatchUpdatePublisher matchUpdatePublisher,
 			LiveCommentaryService liveCommentaryService,
-			PredictionService predictionService) {
+			PredictionService predictionService,
+			InningsSummaryService inningsSummaryService) {
 		this.matchRepository = matchRepository;
 		this.ballRepository = ballRepository;
 		this.mongoOperations = mongoOperations;
 		this.matchUpdatePublisher = matchUpdatePublisher;
 		this.liveCommentaryService = liveCommentaryService;
 		this.predictionService = predictionService;
+		this.inningsSummaryService = inningsSummaryService;
 	}
 
 	/**
@@ -210,6 +213,14 @@ public class ScoringService {
 				predictionService.evaluateAfterDelivery(match, updatedMatch, savedBall);
 			} catch (RuntimeException ignored) {
 				// Prediction evaluation failure must never block or roll back scoring
+			}
+			if (updatedMatch.getCurrentInnings() > match.getCurrentInnings()
+					|| updatedMatch.getStatus() == MatchStatus.COMPLETED) {
+				try {
+					inningsSummaryService.generateSummaryAsync(updatedMatch, match.getCurrentInnings());
+				} catch (RuntimeException ignored) {
+					// Innings summary failure must never block or roll back scoring
+				}
 			}
 			try {
 				liveCommentaryService.generateCommentaryAsync(updatedMatch, response);

@@ -2,11 +2,13 @@ import { API_BASE_URL } from './matchApi';
 import type { ChatMessage, ChatWebSocketEvent } from '../types/chat';
 import type { CommentaryEntry, CommentaryWebSocketEvent } from '../types/commentary';
 import type { MatchUpdateEvent, SocketConnectionState } from '../types/match';
+import type { InningsSummary, InningsSummaryWebSocketEvent } from '../types/summary';
 
 export interface MatchSocketCallbacks {
   onUpdate: (event: MatchUpdateEvent) => void;
   onChatMessage?: (message: ChatMessage) => void;
   onCommentary?: (commentary: CommentaryEntry) => void;
+  onInningsSummary?: (summary: InningsSummary) => void;
   onStateChange?: (state: SocketConnectionState) => void;
   onError?: (message: string) => void;
 }
@@ -67,7 +69,8 @@ export function subscribeToMatchUpdates(
         const parsed = JSON.parse(messageEvent.data) as
           | MatchUpdateEvent
           | ChatWebSocketEvent
-          | CommentaryWebSocketEvent;
+          | CommentaryWebSocketEvent
+          | InningsSummaryWebSocketEvent;
         if ('eventType' in parsed && parsed.eventType === 'CHAT_MESSAGE' && parsed.message) {
           if (parsed.message.matchId === matchId) {
             callbacks.onChatMessage?.(parsed.message);
@@ -77,6 +80,16 @@ export function subscribeToMatchUpdates(
         if ('eventType' in parsed && parsed.eventType === 'COMMENTARY_UPDATE' && parsed.commentary) {
           if (parsed.commentary.matchId === matchId) {
             callbacks.onCommentary?.(parsed.commentary);
+          }
+          return;
+        }
+        if (
+          'eventType' in parsed &&
+          parsed.eventType === 'INNINGS_SUMMARY_UPDATE' &&
+          parsed.summary
+        ) {
+          if (parsed.summary.matchId === matchId) {
+            callbacks.onInningsSummary?.(parsed.summary);
           }
           return;
         }

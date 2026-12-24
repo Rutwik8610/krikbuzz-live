@@ -4,6 +4,7 @@ import type { AuthUser } from '../types/auth';
 import type { ChatMessage } from '../types/chat';
 import type { CommentaryEntry } from '../types/commentary';
 import type { Delivery, Match, SocketConnectionState } from '../types/match';
+import type { InningsSummary } from '../types/summary';
 import { deriveAllInningsSummaries, deriveInningsSummary, deriveTopPerformer } from '../utils/matchStats';
 import { AskMatchPanel } from './AskMatchPanel';
 import { FanChat } from './FanChat';
@@ -15,6 +16,7 @@ interface MatchDetailsModalProps {
   match: Match | null;
   deliveries: Delivery[];
   commentaries: CommentaryEntry[];
+  inningsSummaries: InningsSummary[];
   loading: boolean;
   deliveriesError: string | null;
   socketState: SocketConnectionState;
@@ -69,6 +71,7 @@ export function MatchDetailsModal({
   match,
   deliveries,
   commentaries,
+  inningsSummaries,
   loading,
   deliveriesError,
   socketState,
@@ -325,6 +328,9 @@ export function MatchDetailsModal({
                   const teamScore = isTeamA ? match.teamAScore : match.teamBScore;
                   const teamWickets = isTeamA ? match.teamAWickets : match.teamBWickets;
                   const teamOvers = isTeamA ? match.teamAOvers : match.teamBOvers;
+                  const aiSummary = inningsSummaries.find(
+                    (s) => s.innings === innSummary.innings,
+                  );
 
                   const topBatters = [...innSummary.batsmen]
                     .sort((a, b) => b.runs - a.runs || a.ballsFaced - b.ballsFaced)
@@ -346,6 +352,38 @@ export function MatchDetailsModal({
                           {innSummary.battingTeam} • {teamScore}/{teamWickets} ({teamOvers})
                         </span>
                       </div>
+
+                      {aiSummary && (
+                        <div className="mb-4 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                              <Sparkles className="h-3.5 w-3.5" />
+                              Innings {aiSummary.innings} Summary
+                            </span>
+                            <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-slate-300 ring-1 ring-slate-700">
+                              {aiSummary.aiGenerated ? 'AI Summary' : 'Auto Summary'}
+                            </span>
+                          </div>
+                          <p className="mt-2 text-xs leading-relaxed text-slate-200">
+                            {aiSummary.summaryText}
+                          </p>
+                          {aiSummary.highlights.length > 0 && (
+                            <ul className="mt-2.5 space-y-1.5">
+                              {aiSummary.highlights.slice(0, 3).map((hl, hIdx) => (
+                                <li
+                                  key={hIdx}
+                                  className="flex items-start gap-2 text-xs text-slate-300"
+                                >
+                                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-[10px] font-bold text-emerald-300">
+                                    {hIdx + 1}
+                                  </span>
+                                  <span>{hl}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
 
                       <div className="space-y-3">
                         {Array.from({ length: rowCount }).map((_, idx) => {

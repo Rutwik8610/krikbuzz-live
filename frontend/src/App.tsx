@@ -14,6 +14,7 @@ import { RegisterPage } from './components/RegisterPage';
 import { useAuth } from './context/AuthContext';
 import { getChatHistory, sendChatMessage } from './services/chatApi';
 import { getMatchCommentary } from './services/commentaryApi';
+import { getMatchInningsSummaries } from './services/summaryApi';
 import {
   checkHealth,
   createMatch,
@@ -25,6 +26,7 @@ import {
 import { subscribeToMatchUpdates } from './services/matchSocket';
 import type { ChatMessage } from './types/chat';
 import type { CommentaryEntry } from './types/commentary';
+import type { InningsSummary } from './types/summary';
 import type {
   CreateMatchRequest,
   Delivery,
@@ -60,6 +62,7 @@ export function App() {
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
   const [commentaries, setCommentaries] = useState<CommentaryEntry[]>([]);
+  const [inningsSummaries, setInningsSummaries] = useState<InningsSummary[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [loadingChat, setLoadingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -125,14 +128,16 @@ export function App() {
   };
 
   const fetchMatchAndDeliveries = useCallback(async (id: string) => {
-    const [freshMatch, deliveries, matchCommentary] = await Promise.all([
+    const [freshMatch, deliveries, matchCommentary, matchSummaries] = await Promise.all([
       getMatchById(id),
       getMatchDeliveries(id),
       getMatchCommentary(id).catch(() => [] as CommentaryEntry[]),
+      getMatchInningsSummaries(id).catch(() => [] as InningsSummary[]),
     ]);
     setSelectedMatch(freshMatch);
     setSelectedDeliveries(deliveries);
     setCommentaries(matchCommentary);
+    setInningsSummaries(matchSummaries);
     setDeliveriesError(null);
   }, []);
 
@@ -194,6 +199,15 @@ export function App() {
     });
   }, []);
 
+  const appendInningsSummary = useCallback((incoming: InningsSummary) => {
+    setInningsSummaries((prev) => {
+      if (prev.some((s) => s.id === incoming.id || s.innings === incoming.innings)) {
+        return prev;
+      }
+      return [...prev, incoming].sort((a, b) => a.innings - b.innings);
+    });
+  }, []);
+
   useEffect(() => {
     if (!selectedMatchId) {
       setSocketState('disconnected');
@@ -204,9 +218,16 @@ export function App() {
       onUpdate: applyMatchUpdateEvent,
       onChatMessage: appendChatMessage,
       onCommentary: appendCommentary,
+      onInningsSummary: appendInningsSummary,
       onStateChange: setSocketState,
     });
-  }, [selectedMatchId, applyMatchUpdateEvent, appendChatMessage, appendCommentary]);
+  }, [
+    selectedMatchId,
+    applyMatchUpdateEvent,
+    appendChatMessage,
+    appendCommentary,
+    appendInningsSummary,
+  ]);
 
   useEffect(() => {
     if (!selectedMatchId || selectedMatchStatus !== 'LIVE' || socketState === 'connected') {
@@ -235,6 +256,7 @@ export function App() {
     setSelectedMatch(match);
     setSelectedDeliveries([]);
     setCommentaries([]);
+    setInningsSummaries([]);
     setDeliveriesError(null);
     setChatMessages([]);
     setChatError(null);
@@ -450,6 +472,7 @@ export function App() {
         match={selectedMatch}
         deliveries={selectedDeliveries}
         commentaries={commentaries}
+        inningsSummaries={inningsSummaries}
         loading={loadingDetails}
         deliveriesError={deliveriesError}
         socketState={socketState}
@@ -466,6 +489,7 @@ export function App() {
           setSelectedMatch(null);
           setSelectedDeliveries([]);
           setCommentaries([]);
+          setInningsSummaries([]);
           setDeliveriesError(null);
           setChatMessages([]);
           setChatError(null);
