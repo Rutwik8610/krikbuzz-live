@@ -2,6 +2,7 @@ import type { BatsmanStats, BowlerStats, Delivery, Match } from '../types/match'
 
 export interface InningsSummary {
   innings: number;
+  availableInnings: number[];
   battingTeam: string;
   bowlingTeam: string;
   batsmen: BatsmanStats[];
@@ -10,11 +11,34 @@ export interface InningsSummary {
   recentDeliveries: Delivery[];
 }
 
-export function deriveInningsSummary(match: Match, deliveries: Delivery[]): InningsSummary {
-  const inningsDeliveries = deliveries.filter((d) => d.innings === match.currentInnings);
+function createEmptyBatter(name: string): BatsmanStats {
+  return {
+    name,
+    runs: 0,
+    ballsFaced: 0,
+    fours: 0,
+    sixes: 0,
+    strikeRate: 0,
+    isOut: false,
+    wicketType: null,
+    isCurrent: false,
+    isNonStriker: false,
+  };
+}
+
+export function deriveInningsSummary(
+  match: Match,
+  deliveries: Delivery[],
+  selectedInnings?: number,
+): InningsSummary {
+  const availableInnings = Array.from(new Set(deliveries.map((d) => d.innings))).sort(
+    (a, b) => a - b,
+  );
+  const preferredInnings = selectedInnings ?? match.currentInnings;
+  const inningsDeliveries = deliveries.filter((d) => d.innings === preferredInnings);
   const activeInnings =
     inningsDeliveries.length > 0
-      ? match.currentInnings
+      ? preferredInnings
       : deliveries.length > 0
         ? deliveries[deliveries.length - 1].innings
         : match.currentInnings;
@@ -31,6 +55,7 @@ export function deriveInningsSummary(match: Match, deliveries: Delivery[]): Inni
   if (scoped.length === 0) {
     return {
       innings: activeInnings,
+      availableInnings,
       battingTeam,
       bowlingTeam,
       batsmen: [],
@@ -42,44 +67,64 @@ export function deriveInningsSummary(match: Match, deliveries: Delivery[]): Inni
 
   const latestDelivery = scoped[scoped.length - 1];
 
-  // Batting aggregation in order of appearance
+  // Batting aggregation in order of appearance (tracking both striker and non-striker)
   const batsmanMap = new Map<string, BatsmanStats>();
   for (const d of scoped) {
-    let entry = batsmanMap.get(d.batsman);
-    if (!entry) {
-      entry = {
-        name: d.batsman,
-        runs: 0,
-        ballsFaced: 0,
-        fours: 0,
-        sixes: 0,
-        strikeRate: 0,
-        isOut: false,
-        wicketType: null,
-        isCurrent: false,
-      };
-      batsmanMap.set(d.batsman, entry);
+    let strikerEntry = batsmanMap.get(d.batsman);
+    if (!strikerEntry) {
+      strikerEntry = createEmptyBatter(d.batsman);
+      batsmanMap.set(d.batsman, strikerEntry);
     }
 
-    entry.runs += d.runsScored;
+    if (d.nonStriker && !batsmanMap.has(d.nonStriker)) {
+      batsmanMap.set(d.nonStriker, createEmptyBatter(d.nonStriker));
+    }
+
+    strikerEntry.runs += d.runsScored;
     if (d.extraType !== 'WIDE') {
-      entry.ballsFaced += 1;
+      strikerEntry.ballsFaced += 1;
     }
     if (d.runsScored === 4) {
-      entry.fours += 1;
+      strikerEntry.fours += 1;
     } else if (d.runsScored === 6) {
-      entry.sixes += 1;
+      strikerEntry.sixes += 1;
     }
+    strikerEntry.strikeRate =
+      strikerEntry.ballsFaced > 0 ? (strikerEntry.runs / strikerEntry.ballsFaced) * 100 : 0;
+
     if (d.isWicket) {
-      entry.isOut = true;
-      entry.wicketType = d.wicketType;
+      const dismissedName = d.dismissedBatsman || d.batsman;
+      const dismissedEntry = batsmanMap.get(dismissedName) ?? strikerEntry;
+      dismissedEntry.isOut = true;
+      dismissedEntry.wicketType = d.wicketType;
     }
-    entry.strikeRate = entry.ballsFaced > 0 ? (entry.runs / entry.ballsFaced) * 100 : 0;
   }
+
+  const isMatchActiveInnings =
+    match.status !== 'COMPLETED' && match.currentInnings === activeInnings;
+
+  if (isMatchActiveInnings) {
+    if (match.currentStriker && !batsmanMap.has(match.currentStriker)) {
+      batsmanMap.set(match.currentStriker, createEmptyBatter(match.currentStriker));
+    }
+    if (match.currentNonStriker && !batsmanMap.has(match.currentNonStriker)) {
+      batsmanMap.set(match.currentNonStriker, createEmptyBatter(match.currentNonStriker));
+    }
+  }
+
+  const strikerName =
+    isMatchActiveInnings && match.currentStriker
+      ? match.currentStriker
+      : latestDelivery.batsman;
+  const nonStrikerName =
+    isMatchActiveInnings && match.currentNonStriker
+      ? match.currentNonStriker
+      : latestDelivery.nonStriker;
 
   const batsmen = Array.from(batsmanMap.values()).map((b) => ({
     ...b,
-    isCurrent: !b.isOut && b.name === latestDelivery.batsman,
+    isCurrent: !b.isOut && b.name === strikerName,
+    isNonStriker: !b.isOut && nonStrikerName !== null && b.name === nonStrikerName,
   }));
 
   // Bowling aggregation + maiden over tracking
@@ -136,15 +181,20 @@ export function deriveInningsSummary(match: Match, deliveries: Delivery[]): Inni
     const ballsInOver = acc.legalBalls % 6;
     const overs = `${completedOvers}.${ballsInOver}`;
     const economy = acc.legalBalls > 0 ? acc.runsConceded / (acc.legalBalls / 6) : 0;
+    const activeBowlerName =
+      isMatchActiveInnings && match.currentBowler
+        ? match.currentBowler
+        : latestDelivery.bowler;
 
     return {
       name: acc.name,
       overs,
+      legalBalls: acc.legalBalls,
       maidens,
       runsConceded: acc.runsConceded,
       wickets: acc.wickets,
       economy,
-      isCurrent: acc.name === latestDelivery.bowler,
+      isCurrent: acc.name === activeBowlerName,
     };
   });
 
@@ -153,6 +203,7 @@ export function deriveInningsSummary(match: Match, deliveries: Delivery[]): Inni
 
   return {
     innings: activeInnings,
+    availableInnings,
     battingTeam,
     bowlingTeam,
     batsmen,

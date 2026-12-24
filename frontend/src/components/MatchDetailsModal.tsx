@@ -1,5 +1,6 @@
-import { Calendar, Loader2, MapPin, RefreshCw, Shield, X } from 'lucide-react';
-import type { Delivery, Match } from '../types/match';
+import { useEffect, useState } from 'react';
+import { Calendar, Loader2, MapPin, RefreshCw, Shield, Trophy, Wifi, WifiOff, X } from 'lucide-react';
+import type { Delivery, Match, SocketConnectionState } from '../types/match';
 import { deriveInningsSummary } from '../utils/matchStats';
 
 interface MatchDetailsModalProps {
@@ -7,6 +8,7 @@ interface MatchDetailsModalProps {
   deliveries: Delivery[];
   loading: boolean;
   deliveriesError: string | null;
+  socketState: SocketConnectionState;
   onClose: () => void;
   onRefresh: (id: string) => void;
 }
@@ -45,14 +47,25 @@ export function MatchDetailsModal({
   deliveries,
   loading,
   deliveriesError,
+  socketState,
   onClose,
   onRefresh,
 }: MatchDetailsModalProps) {
+  const [selectedInnings, setSelectedInnings] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    setSelectedInnings(match?.currentInnings);
+  }, [match?.id, match?.currentInnings]);
+
   if (!match) {
     return null;
   }
 
-  const summary = deriveInningsSummary(match, deliveries);
+  const summary = deriveInningsSummary(match, deliveries, selectedInnings);
+  const runsRequired =
+    match.targetScore != null && match.status !== 'COMPLETED'
+      ? Math.max(0, match.targetScore - match.teamBScore)
+      : null;
 
   return (
     <div
@@ -74,6 +87,30 @@ export function MatchDetailsModal({
                 )}
                 {match.status}
               </span>
+              {match.status !== 'COMPLETED' && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
+                    socketState === 'connected'
+                      ? 'bg-sky-500/10 text-sky-300 ring-sky-500/30'
+                      : socketState === 'reconnecting' || socketState === 'connecting'
+                        ? 'bg-amber-500/10 text-amber-300 ring-amber-500/30'
+                        : 'bg-slate-800 text-slate-400 ring-slate-700'
+                  }`}
+                >
+                  {socketState === 'connected' ? (
+                    <Wifi className="h-3 w-3" />
+                  ) : (
+                    <WifiOff className="h-3 w-3" />
+                  )}
+                  {socketState === 'connected'
+                    ? 'Live WS'
+                    : socketState === 'reconnecting'
+                      ? 'Reconnecting'
+                      : socketState === 'connecting'
+                        ? 'Connecting'
+                        : 'Polling'}
+                </span>
+              )}
             </div>
             <h3 id="match-details-title" className="mt-2 text-xl font-bold text-white">
               {match.teamA} vs {match.teamB}
@@ -121,6 +158,25 @@ export function MatchDetailsModal({
             <p className="mt-0.5 text-xs text-slate-400">{match.teamBOvers} overs</p>
           </div>
         </div>
+
+        {match.status === 'COMPLETED' && match.result && (
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-200">
+            <Trophy className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>{match.result}</span>
+          </div>
+        )}
+
+        {match.targetScore != null && match.status !== 'COMPLETED' && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-200">
+            <span className="font-semibold">Target: {match.targetScore}</span>
+            {runsRequired !== null && (
+              <span>
+                {match.teamB} need <strong className="text-white">{runsRequired}</strong>{' '}
+                {runsRequired === 1 ? 'run' : 'runs'}
+              </span>
+            )}
+          </div>
+        )}
 
         <dl className="mt-5 space-y-3 rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm">
           <div className="flex items-center justify-between gap-4">
@@ -177,6 +233,27 @@ export function MatchDetailsModal({
             </div>
           ) : (
             <>
+              {summary.availableInnings.length > 1 && (
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Select innings scorecard">
+                  {summary.availableInnings.map((inn) => (
+                    <button
+                      key={inn}
+                      type="button"
+                      role="tab"
+                      aria-selected={summary.innings === inn}
+                      onClick={() => setSelectedInnings(inn)}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                        summary.innings === inn
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'border border-slate-800 bg-slate-950 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Innings {inn}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
                 <div className="mb-3 flex items-center justify-between">
                   <h4 className="text-sm font-semibold text-white">
@@ -204,11 +281,15 @@ export function MatchDetailsModal({
                               {batter.isCurrent ? ' *' : ''}
                             </span>
                             <span className="block text-[11px] text-slate-400">
-                              {batter.isOut
-                                ? `out (${batter.wicketType ?? 'WICKET'})`
-                                : batter.isCurrent
-                                  ? 'striker'
-                                  : 'not out'}
+                              {batter.isOut ? (
+                                `out (${batter.wicketType ?? 'WICKET'})`
+                              ) : batter.isCurrent ? (
+                                <span className="text-emerald-400">striker</span>
+                              ) : batter.isNonStriker ? (
+                                <span className="text-sky-400">non-striker</span>
+                              ) : (
+                                'not out'
+                              )}
                             </span>
                           </td>
                           <td className="px-2 py-2 text-right font-mono font-semibold text-white">
@@ -240,7 +321,8 @@ export function MatchDetailsModal({
                   </h4>
                   {summary.currentBowler && (
                     <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                      Current: {summary.currentBowler.name}
+                      {match.currentBowler ? 'Current: ' : 'Last Over: '}
+                      {summary.currentBowler.name}
                     </span>
                   )}
                 </div>
@@ -250,6 +332,7 @@ export function MatchDetailsModal({
                       <tr className="border-b border-slate-800 text-slate-400">
                         <th className="pb-2 pr-3 font-medium">Bowler</th>
                         <th className="pb-2 px-2 text-right font-medium">O</th>
+                        <th className="pb-2 px-2 text-right font-medium">B</th>
                         <th className="pb-2 px-2 text-right font-medium">M</th>
                         <th className="pb-2 px-2 text-right font-medium">R</th>
                         <th className="pb-2 px-2 text-right font-medium">W</th>
@@ -265,6 +348,9 @@ export function MatchDetailsModal({
                           </td>
                           <td className="px-2 py-2 text-right font-mono text-slate-300">
                             {bowler.overs}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono text-slate-300">
+                            {bowler.legalBalls}
                           </td>
                           <td className="px-2 py-2 text-right font-mono text-slate-300">
                             {bowler.maidens}

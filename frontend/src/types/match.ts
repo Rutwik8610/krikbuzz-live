@@ -22,6 +22,12 @@ export interface Match {
   currentInnings: number;
   tossWinner: string | null;
   tossDecision: TossDecision | null;
+  currentStriker: string | null;
+  currentNonStriker: string | null;
+  currentBowler: string | null;
+  lastCompletedOverBowler: string | null;
+  targetScore: number | null;
+  result: string | null;
   createdAt: string;
 }
 
@@ -33,12 +39,14 @@ export interface Delivery {
   ballNumber: number;
   sequenceNumber: number;
   batsman: string;
+  nonStriker: string | null;
   bowler: string;
   runsScored: number;
   extras: number;
   extraType: ExtraType;
   isWicket: boolean;
   wicketType: string | null;
+  dismissedBatsman: string | null;
   commentary: string | null;
   createdAt: string;
 }
@@ -53,11 +61,13 @@ export interface BatsmanStats {
   isOut: boolean;
   wicketType: string | null;
   isCurrent: boolean;
+  isNonStriker: boolean;
 }
 
 export interface BowlerStats {
   name: string;
   overs: string;
+  legalBalls: number;
   maidens: number;
   runsConceded: number;
   wickets: number;
@@ -87,3 +97,25 @@ export interface HealthCheckResult {
   statusCode?: number;
   message: string;
 }
+
+export interface MatchUpdateEvent {
+  matchId: string;
+  innings: number;
+  status: MatchStatus;
+  delivery: Delivery;
+  teamAScore: number;
+  teamAWickets: number;
+  teamAOvers: number;
+  teamBScore: number;
+  teamBWickets: number;
+  teamBOvers: number;
+  currentStriker: string | null;
+  currentNonStriker: string | null;
+  currentBowler: string | null;
+  lastCompletedOverBowler: string | null;
+  targetScore: number | null;
+  result: string | null;
+  timestamp: string;
+}
+
+export type SocketConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';

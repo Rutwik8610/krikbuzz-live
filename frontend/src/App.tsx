@@ -14,12 +14,15 @@ import {
   getMatches,
   getMatchesByStatus,
 } from './services/matchApi';
+import { subscribeToMatchUpdates } from './services/matchSocket';
 import type {
   CreateMatchRequest,
   Delivery,
   HealthCheckResult,
   Match,
   MatchStatus,
+  MatchUpdateEvent,
+  SocketConnectionState,
 } from './types/match';
 
 type StatusFilter = 'ALL' | MatchStatus;
@@ -44,6 +47,7 @@ export function App() {
   const [selectedDeliveries, setSelectedDeliveries] = useState<Delivery[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
+  const [socketState, setSocketState] = useState<SocketConnectionState>('disconnected');
 
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
   const [notification, setNotification] = useState<NotificationState | null>(null);
@@ -115,8 +119,57 @@ export function App() {
   const selectedMatchId = selectedMatch?.id;
   const selectedMatchStatus = selectedMatch?.status;
 
+  const applyMatchUpdateEvent = useCallback((event: MatchUpdateEvent) => {
+    const mergeMatch = (m: Match): Match =>
+      m.id === event.matchId
+        ? {
+            ...m,
+            status: event.status,
+            currentInnings: event.innings,
+            teamAScore: event.teamAScore,
+            teamAWickets: event.teamAWickets,
+            teamAOvers: event.teamAOvers,
+            teamBScore: event.teamBScore,
+            teamBWickets: event.teamBWickets,
+            teamBOvers: event.teamBOvers,
+            currentStriker: event.currentStriker,
+            currentNonStriker: event.currentNonStriker,
+            currentBowler: event.currentBowler,
+            lastCompletedOverBowler: event.lastCompletedOverBowler,
+            targetScore: event.targetScore,
+            result: event.result,
+          }
+        : m;
+
+    setSelectedMatch((prev) => (prev ? mergeMatch(prev) : prev));
+    setAllMatches((prev) => prev.map(mergeMatch));
+    setDisplayedMatches((prev) => prev.map(mergeMatch));
+
+    setSelectedDeliveries((prev) => {
+      const duplicate = prev.some(
+        (d) => d.id === event.delivery.id || d.sequenceNumber === event.delivery.sequenceNumber,
+      );
+      if (duplicate) {
+        return prev;
+      }
+      return [...prev, event.delivery].sort((a, b) => a.sequenceNumber - b.sequenceNumber);
+    });
+  }, []);
+
   useEffect(() => {
-    if (!selectedMatchId || selectedMatchStatus !== 'LIVE') {
+    if (!selectedMatchId || selectedMatchStatus === 'COMPLETED') {
+      setSocketState('disconnected');
+      return;
+    }
+
+    return subscribeToMatchUpdates(selectedMatchId, {
+      onUpdate: applyMatchUpdateEvent,
+      onStateChange: setSocketState,
+    });
+  }, [selectedMatchId, selectedMatchStatus, applyMatchUpdateEvent]);
+
+  useEffect(() => {
+    if (!selectedMatchId || selectedMatchStatus !== 'LIVE' || socketState === 'connected') {
       return;
     }
 
@@ -129,7 +182,14 @@ export function App() {
     }, 3000);
 
     return () => window.clearInterval(intervalId);
-  }, [selectedMatchId, selectedMatchStatus, fetchMatchAndDeliveries, loadDashboardData, statusFilter]);
+  }, [
+    selectedMatchId,
+    selectedMatchStatus,
+    socketState,
+    fetchMatchAndDeliveries,
+    loadDashboardData,
+    statusFilter,
+  ]);
 
   const handleSelectMatch = async (match: Match) => {
     setSelectedMatch(match);
@@ -281,10 +341,12 @@ export function App() {
         deliveries={selectedDeliveries}
         loading={loadingDetails}
         deliveriesError={deliveriesError}
+        socketState={socketState}
         onClose={() => {
           setSelectedMatch(null);
           setSelectedDeliveries([]);
           setDeliveriesError(null);
+          setSocketState('disconnected');
         }}
         onRefresh={handleRefreshMatch}
       />

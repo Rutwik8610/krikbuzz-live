@@ -52,10 +52,16 @@ export function MatchCard({ match, onSelect }: MatchCardProps) {
         </div>
       </div>
 
-      <div className="mt-5 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs text-slate-400">
+      <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-xs text-slate-400">
         <span className="inline-flex items-center gap-1.5 truncate">
           <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-          <span className="truncate">{match.venue}</span>
+          <span className="truncate">
+            {match.status === 'COMPLETED' && match.result
+              ? match.result
+              : match.targetScore != null && match.status === 'LIVE'
+                ? `Target ${match.targetScore} • ${match.venue}`
+                : match.venue}
+          </span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1 font-medium text-emerald-400 group-hover:translate-x-0.5 transition-transform">
           Details
