@@ -52,6 +52,9 @@ class ScoringServiceTest {
 	@Mock
 	private MatchUpdatePublisher matchUpdatePublisher;
 
+	@Mock
+	private LiveCommentaryService liveCommentaryService;
+
 	@InjectMocks
 	private ScoringService scoringService;
 
@@ -206,6 +209,7 @@ class ScoringServiceTest {
 
 		verify(ballRepository).deleteById("b-rollback");
 		verify(matchUpdatePublisher, never()).publishMatchUpdate(any());
+		verify(liveCommentaryService, never()).generateCommentaryAsync(any(), any());
 	}
 
 	@Test
