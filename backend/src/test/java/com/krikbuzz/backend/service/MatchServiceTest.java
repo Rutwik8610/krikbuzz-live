@@ -37,6 +37,9 @@ class MatchServiceTest {
 	@Mock
 	private MatchRepository matchRepository;
 
+	@Mock
+	private PredictionService predictionService;
+
 	@InjectMocks
 	private MatchService matchService;
 

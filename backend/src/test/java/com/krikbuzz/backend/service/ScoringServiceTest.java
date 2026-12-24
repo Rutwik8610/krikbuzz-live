@@ -55,6 +55,9 @@ class ScoringServiceTest {
 	@Mock
 	private LiveCommentaryService liveCommentaryService;
 
+	@Mock
+	private PredictionService predictionService;
+
 	@InjectMocks
 	private ScoringService scoringService;
 
