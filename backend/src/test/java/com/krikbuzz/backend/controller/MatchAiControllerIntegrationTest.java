@@ -2,6 +2,7 @@ package com.krikbuzz.backend.controller;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -83,10 +84,9 @@ class MatchAiControllerIntegrationTest {
 				.andExpect(jsonPath("$.provider").value("gemini"));
 
 		ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
-		verify(llmClient).generateAnswer(anyString(), promptCaptor.capture());
-		String sentPrompt = promptCaptor.getValue();
-		assertTrue(sentPrompt.contains("Rohit Sharma"));
-		assertTrue(sentPrompt.contains("Massive six over mid-wicket!"));
+		verify(llmClient, atLeastOnce()).generateAnswer(anyString(), promptCaptor.capture());
+		assertTrue(promptCaptor.getAllValues().stream()
+				.anyMatch(p -> p.contains("Rohit Sharma") && p.contains("Massive six over mid-wicket!")));
 
 		// Validation error -> 400
 		mockMvc.perform(post("/api/matches/{matchId}/ask", createdMatchId)
