@@ -3,6 +3,7 @@ import { Loader2, RefreshCw } from 'lucide-react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { CreateMatchForm } from './components/CreateMatchForm';
 import { DashboardStats } from './components/DashboardStats';
+import { LeaderboardPage } from './components/LeaderboardPage';
 import { LoginPage } from './components/LoginPage';
 import { MatchCard } from './components/MatchCard';
 import { MatchDetailsModal } from './components/MatchDetailsModal';
@@ -348,6 +349,8 @@ export function App() {
             />
           </ProtectedRoute>
         )}
+
+        {activeSection === 'leaderboard' && <LeaderboardPage matches={allMatches} />}
 
         {(activeSection === 'home' || activeSection === 'matches') && (
           <>

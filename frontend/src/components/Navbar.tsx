@@ -3,7 +3,7 @@ import { Activity, LogIn, LogOut, Menu, ShieldCheck, Trophy, User, UserPlus, X }
 import type { AuthUser } from '../types/auth';
 import type { HealthCheckResult } from '../types/match';
 
-export type NavSection = 'home' | 'matches' | 'admin' | 'login' | 'register';
+export type NavSection = 'home' | 'matches' | 'leaderboard' | 'admin' | 'login' | 'register';
 
 interface NavbarProps {
   activeSection: NavSection;
@@ -70,6 +70,17 @@ export function Navbar({
             }`}
           >
             Matches
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNav('leaderboard')}
+            className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+              activeSection === 'leaderboard'
+                ? 'bg-emerald-500/15 text-emerald-300'
+                : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+            }`}
+          >
+            Leaderboard
           </button>
           {user?.role === 'ADMIN' && (
             <button
@@ -176,6 +187,17 @@ export function Navbar({
               }`}
             >
               Matches
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNav('leaderboard')}
+              className={`rounded-lg px-3 py-2 text-left text-sm font-medium ${
+                activeSection === 'leaderboard'
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              Leaderboard
             </button>
             {user?.role === 'ADMIN' && (
               <button

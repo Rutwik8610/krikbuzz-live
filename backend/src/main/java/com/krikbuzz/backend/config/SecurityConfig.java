@@ -59,10 +59,13 @@ public class SecurityConfig {
 							writeError(response, HttpStatus.UNAUTHORIZED, message);
 						})
 						.accessDeniedHandler((request, response, accessDeniedException) ->
-								writeError(response, HttpStatus.FORBIDDEN, "Access denied: ADMIN role required")))
+								writeError(response, HttpStatus.FORBIDDEN, "Access denied: insufficient permissions")))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+						.requestMatchers(HttpMethod.GET, "/api/leaderboard").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/matches/*/predictions/me").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/matches/*/predictions").hasRole("FAN")
 						.requestMatchers(HttpMethod.GET, "/api/matches/**").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/matches/*/ask").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/matches/*/chat").authenticated()

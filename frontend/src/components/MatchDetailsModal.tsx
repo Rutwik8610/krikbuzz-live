@@ -7,8 +7,9 @@ import type { Delivery, Match, SocketConnectionState } from '../types/match';
 import { deriveAllInningsSummaries, deriveInningsSummary, deriveTopPerformer } from '../utils/matchStats';
 import { AskMatchPanel } from './AskMatchPanel';
 import { FanChat } from './FanChat';
+import { PredictionsPanel } from './PredictionsPanel';
 
-type DetailTab = 'summary' | 'scorecard' | 'commentary' | 'chat' | 'ask';
+type DetailTab = 'summary' | 'scorecard' | 'commentary' | 'predictions' | 'chat' | 'ask';
 
 interface MatchDetailsModalProps {
   match: Match | null;
@@ -243,9 +244,9 @@ export function MatchDetailsModal({
           </div>
         </div>
 
-        {/* Underline Tabs: SUMMARY | SCORECARD | COMMENTARY | FAN CHAT | ASK AI */}
+        {/* Underline Tabs: SUMMARY | SCORECARD | COMMENTARY | PREDICTIONS | FAN CHAT | ASK AI */}
         <div
-          className="grid grid-cols-5 border-b border-slate-800 bg-slate-950/40"
+          className="grid grid-cols-3 border-b border-slate-800 bg-slate-950/40 sm:grid-cols-6"
           role="tablist"
           aria-label="Match view tabs"
         >
@@ -254,6 +255,7 @@ export function MatchDetailsModal({
               { id: 'summary', label: 'SUMMARY' },
               { id: 'scorecard', label: 'SCORECARD' },
               { id: 'commentary', label: 'COMMENTARY' },
+              { id: 'predictions', label: 'PREDICTIONS' },
               { id: 'chat', label: 'FAN CHAT' },
               { id: 'ask', label: 'ASK AI' },
             ] as const
@@ -631,6 +633,9 @@ export function MatchDetailsModal({
               )}
             </section>
           )}
+
+          {/* PREDICTIONS TAB */}
+          {activeTab === 'predictions' && <PredictionsPanel match={match} />}
 
           {/* FAN CHAT TAB */}
           {activeTab === 'chat' && (

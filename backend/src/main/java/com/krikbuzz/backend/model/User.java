@@ -41,9 +41,18 @@ public class User {
 	@NotNull(message = "Created timestamp is required")
 	private Instant createdAt;
 
+	private int predictionPoints;
+
+	private int correctPredictions;
+
+	private int totalPredictions;
+
 	public User() {
 		this.role = UserRole.FAN;
 		this.createdAt = Instant.now();
+		this.predictionPoints = 0;
+		this.correctPredictions = 0;
+		this.totalPredictions = 0;
 	}
 
 	/**
@@ -108,6 +117,30 @@ public class User {
 
 	public void setCreatedAt(Instant createdAt) {
 		this.createdAt = createdAt;
+	}
+
+	public int getPredictionPoints() {
+		return predictionPoints;
+	}
+
+	public void setPredictionPoints(int predictionPoints) {
+		this.predictionPoints = Math.max(0, predictionPoints);
+	}
+
+	public int getCorrectPredictions() {
+		return correctPredictions;
+	}
+
+	public void setCorrectPredictions(int correctPredictions) {
+		this.correctPredictions = Math.max(0, correctPredictions);
+	}
+
+	public int getTotalPredictions() {
+		return totalPredictions;
+	}
+
+	public void setTotalPredictions(int totalPredictions) {
+		this.totalPredictions = Math.max(0, totalPredictions);
 	}
 
 	private static String normalizeEmail(String email) {

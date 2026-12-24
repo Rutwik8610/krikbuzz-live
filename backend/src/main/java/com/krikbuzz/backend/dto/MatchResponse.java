@@ -5,6 +5,7 @@ import com.krikbuzz.backend.model.MatchStatus;
 import com.krikbuzz.backend.model.MatchType;
 import com.krikbuzz.backend.model.TossDecision;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Public response DTO representing a cricket match.
@@ -31,9 +32,16 @@ public record MatchResponse(
 		String lastCompletedOverBowler,
 		Integer targetScore,
 		String result,
+		Instant predictionDeadline,
+		boolean predictionsLocked,
+		List<String> teamAPlayers,
+		List<String> teamBPlayers,
 		Instant createdAt) {
 
 	public static MatchResponse from(Match match) {
+		boolean locked = match.getStatus() != MatchStatus.UPCOMING
+				|| (match.getPredictionDeadline() != null
+						&& Instant.now().isAfter(match.getPredictionDeadline()));
 		return new MatchResponse(
 				match.getId(),
 				match.getTeamA(),
@@ -56,6 +64,10 @@ public record MatchResponse(
 				match.getLastCompletedOverBowler(),
 				match.getTargetScore(),
 				match.getResult(),
+				match.getPredictionDeadline(),
+				locked,
+				match.getTeamAPlayers() == null ? List.of() : List.copyOf(match.getTeamAPlayers()),
+				match.getTeamBPlayers() == null ? List.of() : List.copyOf(match.getTeamBPlayers()),
 				match.getCreatedAt());
 	}
 }

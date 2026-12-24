@@ -34,4 +34,10 @@ public interface BallRepository extends MongoRepository<Ball, String> {
 	 * @return latest delivery if any exist
 	 */
 	Optional<Ball> findTopByMatchIdOrderBySequenceNumberDesc(String matchId);
+
+	/**
+	 * Retrieves all deliveries for a specific over of a match and innings ordered by sequence number.
+	 */
+	List<Ball> findByMatchIdAndInningsAndOverNumberOrderBySequenceNumberAsc(
+			String matchId, int innings, int overNumber);
 }

@@ -28,6 +28,10 @@ export interface Match {
   lastCompletedOverBowler: string | null;
   targetScore: number | null;
   result: string | null;
+  predictionDeadline?: string | null;
+  predictionsLocked?: boolean;
+  teamAPlayers?: string[];
+  teamBPlayers?: string[];
   createdAt: string;
 }
 

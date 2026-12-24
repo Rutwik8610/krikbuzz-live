@@ -5,6 +5,8 @@ import com.krikbuzz.backend.model.TossDecision;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.List;
 
 /**
  * Request payload for editing an upcoming cricket match.
@@ -28,5 +30,21 @@ public record UpdateMatchRequest(
 		@Size(max = 100, message = "Toss winner must not exceed 100 characters")
 		String tossWinner,
 
-		TossDecision tossDecision) {
+		TossDecision tossDecision,
+
+		Instant predictionDeadline,
+
+		List<String> teamAPlayers,
+
+		List<String> teamBPlayers) {
+
+	public UpdateMatchRequest(
+			String teamA,
+			String teamB,
+			String venue,
+			MatchType matchType,
+			String tossWinner,
+			TossDecision tossDecision) {
+		this(teamA, teamB, venue, matchType, tossWinner, tossDecision, null, null, null);
+	}
 }

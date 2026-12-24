@@ -3,6 +3,8 @@ package com.krikbuzz.backend.repository;
 import com.krikbuzz.backend.model.User;
 import com.krikbuzz.backend.model.UserRole;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 
 /**
@@ -33,4 +35,10 @@ public interface UserRepository extends MongoRepository<User, String> {
 	 * @return user count
 	 */
 	long countByRole(UserRole role);
+
+	/**
+	 * Returns paginated users for a role ordered for leaderboard ranking.
+	 */
+	Page<User> findByRoleOrderByPredictionPointsDescCorrectPredictionsDescUsernameAsc(
+			UserRole role, Pageable pageable);
 }

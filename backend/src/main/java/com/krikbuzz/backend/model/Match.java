@@ -7,6 +7,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
@@ -83,6 +85,12 @@ public class Match {
 
 	@Size(max = 200, message = "Match result must not exceed 200 characters")
 	private String result;
+
+	private Instant predictionDeadline;
+
+	private List<String> teamAPlayers = new ArrayList<>();
+
+	private List<String> teamBPlayers = new ArrayList<>();
 
 	@NotNull(message = "Created timestamp is required")
 	private Instant createdAt;
@@ -289,6 +297,30 @@ public class Match {
 
 	public void setCreatedAt(Instant createdAt) {
 		this.createdAt = createdAt;
+	}
+
+	public Instant getPredictionDeadline() {
+		return predictionDeadline;
+	}
+
+	public void setPredictionDeadline(Instant predictionDeadline) {
+		this.predictionDeadline = predictionDeadline;
+	}
+
+	public List<String> getTeamAPlayers() {
+		return teamAPlayers;
+	}
+
+	public void setTeamAPlayers(List<String> teamAPlayers) {
+		this.teamAPlayers = teamAPlayers == null ? new ArrayList<>() : new ArrayList<>(teamAPlayers);
+	}
+
+	public List<String> getTeamBPlayers() {
+		return teamBPlayers;
+	}
+
+	public void setTeamBPlayers(List<String> teamBPlayers) {
+		this.teamBPlayers = teamBPlayers == null ? new ArrayList<>() : new ArrayList<>(teamBPlayers);
 	}
 
 	private static String trimOrNull(String value) {

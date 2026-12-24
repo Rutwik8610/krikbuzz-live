@@ -22,9 +22,11 @@ import org.springframework.stereotype.Service;
 public class MatchService {
 
 	private final MatchRepository matchRepository;
+	private final PredictionService predictionService;
 
-	public MatchService(MatchRepository matchRepository) {
+	public MatchService(MatchRepository matchRepository, PredictionService predictionService) {
 		this.matchRepository = matchRepository;
+		this.predictionService = predictionService;
 	}
 
 	/**
@@ -42,6 +44,9 @@ public class MatchService {
 
 		Match match = new Match(teamA, teamB, venue, request.matchType());
 		applyTossDetails(match, teamA, teamB, request.tossWinner(), request.tossDecision());
+		match.setPredictionDeadline(request.predictionDeadline());
+		match.setTeamAPlayers(request.teamAPlayers());
+		match.setTeamBPlayers(request.teamBPlayers());
 
 		Match saved = matchRepository.save(match);
 		return MatchResponse.from(saved);
@@ -72,6 +77,13 @@ public class MatchService {
 		match.setTossWinner(null);
 		match.setTossDecision(null);
 		applyTossDetails(match, teamA, teamB, request.tossWinner(), request.tossDecision());
+		match.setPredictionDeadline(request.predictionDeadline());
+		if (request.teamAPlayers() != null) {
+			match.setTeamAPlayers(request.teamAPlayers());
+		}
+		if (request.teamBPlayers() != null) {
+			match.setTeamBPlayers(request.teamBPlayers());
+		}
 
 		Match saved = matchRepository.save(match);
 		return MatchResponse.from(saved);
@@ -105,7 +117,9 @@ public class MatchService {
 		}
 		match.setStatus(MatchStatus.CANCELLED);
 		match.setResult("Match cancelled");
-		return MatchResponse.from(matchRepository.save(match));
+		Match saved = matchRepository.save(match);
+		predictionService.voidMatchPredictions(saved);
+		return MatchResponse.from(saved);
 	}
 
 	private Match findMatchOrThrow(String id) {
