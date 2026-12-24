@@ -47,6 +47,9 @@ public class Ball {
 	@Size(min = 2, max = 100, message = "Batsman name must be between 2 and 100 characters")
 	private String batsman;
 
+	@Size(max = 100, message = "Non-striker name must not exceed 100 characters")
+	private String nonStriker;
+
 	@NotBlank(message = "Bowler is required")
 	@Size(min = 2, max = 100, message = "Bowler name must be between 2 and 100 characters")
 	private String bowler;
@@ -65,6 +68,9 @@ public class Ball {
 
 	@Size(max = 50, message = "Wicket type must not exceed 50 characters")
 	private String wicketType;
+
+	@Size(max = 100, message = "Dismissed batsman must not exceed 100 characters")
+	private String dismissedBatsman;
 
 	@Size(max = 500, message = "Commentary must not exceed 500 characters")
 	private String commentary;
@@ -169,6 +175,14 @@ public class Ball {
 		this.batsman = trimOrNull(batsman);
 	}
 
+	public String getNonStriker() {
+		return nonStriker;
+	}
+
+	public void setNonStriker(String nonStriker) {
+		this.nonStriker = trimOrNull(nonStriker);
+	}
+
 	public String getBowler() {
 		return bowler;
 	}
@@ -215,6 +229,14 @@ public class Ball {
 
 	public void setWicketType(String wicketType) {
 		this.wicketType = trimOrNull(wicketType);
+	}
+
+	public String getDismissedBatsman() {
+		return dismissedBatsman;
+	}
+
+	public void setDismissedBatsman(String dismissedBatsman) {
+		this.dismissedBatsman = trimOrNull(dismissedBatsman);
 	}
 
 	public String getCommentary() {

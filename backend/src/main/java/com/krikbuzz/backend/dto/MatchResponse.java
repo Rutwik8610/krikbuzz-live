@@ -25,6 +25,12 @@ public record MatchResponse(
 		int currentInnings,
 		String tossWinner,
 		TossDecision tossDecision,
+		String currentStriker,
+		String currentNonStriker,
+		String currentBowler,
+		String lastCompletedOverBowler,
+		Integer targetScore,
+		String result,
 		Instant createdAt) {
 
 	public static MatchResponse from(Match match) {
@@ -44,6 +50,12 @@ public record MatchResponse(
 				match.getCurrentInnings(),
 				match.getTossWinner(),
 				match.getTossDecision(),
+				match.getCurrentStriker(),
+				match.getCurrentNonStriker(),
+				match.getCurrentBowler(),
+				match.getLastCompletedOverBowler(),
+				match.getTargetScore(),
+				match.getResult(),
 				match.getCreatedAt());
 	}
 }

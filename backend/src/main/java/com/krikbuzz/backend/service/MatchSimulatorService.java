@@ -30,8 +30,6 @@ import org.springframework.stereotype.Service;
 public class MatchSimulatorService {
 
 	public static final String DEMO_MATCH_ID = "demo";
-	private static final int T20_MAX_OVERS = 20;
-	private static final int MAX_WICKETS = 10;
 
 	private static final Logger log = LoggerFactory.getLogger(MatchSimulatorService.class);
 
@@ -89,10 +87,6 @@ public class MatchSimulatorService {
 			return;
 		}
 
-		if (advanceInningsOrCompleteIfNeeded(demoMatch)) {
-			return;
-		}
-
 		RecordDeliveryRequest delivery = generateRealisticDelivery(demoMatch, ThreadLocalRandom.current());
 		BallResponse recorded = scoringService.recordDelivery(DEMO_MATCH_ID, delivery);
 		log.info("Simulated delivery for match {}: seq={}, innings={}, {}.{}: {} ({}, extras={}, wicket={})",
@@ -105,8 +99,6 @@ public class MatchSimulatorService {
 				recorded.extraType(),
 				recorded.extras(),
 				recorded.isWicket());
-
-		matchRepository.findById(DEMO_MATCH_ID).ifPresent(this::advanceInningsOrCompleteIfNeeded);
 	}
 
 	/**
@@ -132,37 +124,6 @@ public class MatchSimulatorService {
 		}
 	}
 
-	private boolean advanceInningsOrCompleteIfNeeded(Match match) {
-		if (match.getStatus() == MatchStatus.COMPLETED) {
-			return true;
-		}
-
-		if (match.getCurrentInnings() == 1) {
-			if (match.getTeamAWickets() >= MAX_WICKETS || match.getTeamAOvers() >= T20_MAX_OVERS) {
-				match.setCurrentInnings(2);
-				matchRepository.save(match);
-				log.info("Demo match {} transitioning from 1st innings to 2nd innings.", DEMO_MATCH_ID);
-			}
-			return false;
-		}
-
-		if (match.getCurrentInnings() >= 2) {
-			boolean inningsOver = match.getTeamBWickets() >= MAX_WICKETS || match.getTeamBOvers() >= T20_MAX_OVERS;
-			boolean targetChased = match.getStatus() == MatchStatus.LIVE && match.getTeamBScore() > match.getTeamAScore();
-			if (inningsOver || targetChased) {
-				match.setStatus(MatchStatus.COMPLETED);
-				matchRepository.save(match);
-				log.info("Demo match {} completed. Final score: {} {}/{} vs {} {}/{}",
-						DEMO_MATCH_ID,
-						match.getTeamA(), match.getTeamAScore(), match.getTeamAWickets(),
-						match.getTeamB(), match.getTeamBScore(), match.getTeamBWickets());
-				return true;
-			}
-		}
-
-		return false;
-	}
-
 	RecordDeliveryRequest generateRealisticDelivery(Match match, RandomGenerator random) {
 		boolean battingTeamA = match.getCurrentInnings() % 2 == 1;
 		int wicketsFallen = battingTeamA ? match.getTeamAWickets() : match.getTeamBWickets();
@@ -170,47 +131,91 @@ public class MatchSimulatorService {
 		List<String> batters = battingTeamA ? INDIA_BATTERS : AUSTRALIA_BATTERS;
 		List<String> bowlers = battingTeamA ? AUSTRALIA_BOWLERS : INDIA_BOWLERS;
 
-		String batsman = batters.get(Math.min(wicketsFallen, batters.size() - 1));
+		String striker = match.getCurrentStriker();
+		String nonStriker = match.getCurrentNonStriker();
+
+		if (striker == null && nonStriker == null) {
+			striker = batters.get(0);
+			nonStriker = batters.get(1);
+		} else if (striker == null) {
+			striker = selectNextBatter(batters, wicketsFallen + 1, nonStriker);
+		} else if (nonStriker == null) {
+			nonStriker = selectNextBatter(batters, wicketsFallen + 1, striker);
+		}
+
+		String batsman = striker;
 		int currentOver = (int) Math.floor(battingTeamA ? match.getTeamAOvers() : match.getTeamBOvers());
-		String bowler = bowlers.get(currentOver % bowlers.size());
+		String bowler = selectBowler(bowlers, currentOver, match.getCurrentBowler(), match.getLastCompletedOverBowler());
 
 		// Weighted realistic cricket outcome (0-99)
 		int roll = random.nextInt(100);
 		if (roll < 30) {
-			return new RecordDeliveryRequest(batsman, bowler, 0, 0, ExtraType.NONE, false, null,
+			return new RecordDeliveryRequest(batsman, nonStriker, bowler, 0, 0, ExtraType.NONE, false, null, null,
 					"Good length delivery, defended solidly.");
 		}
 		if (roll < 60) {
-			return new RecordDeliveryRequest(batsman, bowler, 1, 0, ExtraType.NONE, false, null,
+			return new RecordDeliveryRequest(batsman, nonStriker, bowler, 1, 0, ExtraType.NONE, false, null, null,
 					"Worked into the gap for a single.");
 		}
 		if (roll < 72) {
-			return new RecordDeliveryRequest(batsman, bowler, 2, 0, ExtraType.NONE, false, null,
+			return new RecordDeliveryRequest(batsman, nonStriker, bowler, 2, 0, ExtraType.NONE, false, null, null,
 					"Driven through the covers for a couple.");
 		}
 		if (roll < 75) {
-			return new RecordDeliveryRequest(batsman, bowler, 3, 0, ExtraType.NONE, false, null,
+			return new RecordDeliveryRequest(batsman, nonStriker, bowler, 3, 0, ExtraType.NONE, false, null, null,
 					"Timed well into the deep, three runs taken.");
 		}
 		if (roll < 86) {
-			return new RecordDeliveryRequest(batsman, bowler, 4, 0, ExtraType.NONE, false, null,
+			return new RecordDeliveryRequest(batsman, nonStriker, bowler, 4, 0, ExtraType.NONE, false, null, null,
 					"Cracking shot! Races away to the boundary for four.");
 		}
 		if (roll < 92) {
-			return new RecordDeliveryRequest(batsman, bowler, 6, 0, ExtraType.NONE, false, null,
+			return new RecordDeliveryRequest(batsman, nonStriker, bowler, 6, 0, ExtraType.NONE, false, null, null,
 					"Launched over the ropes for a massive six!");
 		}
 		if (roll < 95) {
-			return new RecordDeliveryRequest(batsman, bowler, 0, 1, ExtraType.WIDE, false, null,
+			return new RecordDeliveryRequest(batsman, nonStriker, bowler, 0, 1, ExtraType.WIDE, false, null, null,
 					"Wayward down the leg side, called wide.");
 		}
 		if (roll < 97) {
-			return new RecordDeliveryRequest(batsman, bowler, 1, 1, ExtraType.NO_BALL, false, null,
+			return new RecordDeliveryRequest(batsman, nonStriker, bowler, 1, 1, ExtraType.NO_BALL, false, null, null,
 					"Overstepped! No-ball and a single taken.");
 		}
 
 		String wicketType = WICKET_TYPES.get(random.nextInt(WICKET_TYPES.size()));
-		return new RecordDeliveryRequest(batsman, bowler, 0, 0, ExtraType.NONE, true, wicketType,
-				"OUT! " + batsman + " departs (" + wicketType + ").");
+		String dismissed = "RUN_OUT".equals(wicketType) && random.nextBoolean() ? nonStriker : batsman;
+		return new RecordDeliveryRequest(batsman, nonStriker, bowler, 0, 0, ExtraType.NONE, true, wicketType,
+				dismissed, "OUT! " + dismissed + " departs (" + wicketType + ").");
+	}
+
+	private static String selectNextBatter(List<String> batters, int preferredIndex, String partner) {
+		int startIdx = Math.min(Math.max(preferredIndex, 0), batters.size() - 1);
+		for (int i = startIdx; i < batters.size(); i++) {
+			if (!batters.get(i).equalsIgnoreCase(partner)) {
+				return batters.get(i);
+			}
+		}
+		for (String candidate : batters) {
+			if (!candidate.equalsIgnoreCase(partner)) {
+				return candidate;
+			}
+		}
+		return batters.get(0);
+	}
+
+	private static String selectBowler(
+			List<String> bowlers,
+			int currentOver,
+			String currentBowler,
+			String lastCompletedOverBowler) {
+		if (currentBowler != null && !currentBowler.isBlank()) {
+			return currentBowler;
+		}
+		int index = Math.floorMod(currentOver, bowlers.size());
+		String candidate = bowlers.get(index);
+		if (lastCompletedOverBowler != null && candidate.equalsIgnoreCase(lastCompletedOverBowler)) {
+			candidate = bowlers.get((index + 1) % bowlers.size());
+		}
+		return candidate;
 	}
 }

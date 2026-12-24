@@ -1,6 +1,7 @@
 package com.krikbuzz.backend.service;
 
 import com.krikbuzz.backend.dto.BallResponse;
+import com.krikbuzz.backend.dto.MatchUpdateEvent;
 import com.krikbuzz.backend.dto.RecordDeliveryRequest;
 import com.krikbuzz.backend.exception.InvalidDeliveryException;
 import com.krikbuzz.backend.exception.MatchCompletedException;
@@ -9,8 +10,10 @@ import com.krikbuzz.backend.model.Ball;
 import com.krikbuzz.backend.model.ExtraType;
 import com.krikbuzz.backend.model.Match;
 import com.krikbuzz.backend.model.MatchStatus;
+import com.krikbuzz.backend.model.MatchType;
 import com.krikbuzz.backend.repository.BallRepository;
 import com.krikbuzz.backend.repository.MatchRepository;
+import com.krikbuzz.backend.websocket.MatchUpdatePublisher;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,15 +37,18 @@ public class ScoringService {
 	private final MatchRepository matchRepository;
 	private final BallRepository ballRepository;
 	private final MongoOperations mongoOperations;
+	private final MatchUpdatePublisher matchUpdatePublisher;
 	private final ConcurrentHashMap<String, ReentrantLock> matchLocks = new ConcurrentHashMap<>();
 
 	public ScoringService(
 			MatchRepository matchRepository,
 			BallRepository ballRepository,
-			MongoOperations mongoOperations) {
+			MongoOperations mongoOperations,
+			MatchUpdatePublisher matchUpdatePublisher) {
 		this.matchRepository = matchRepository;
 		this.ballRepository = ballRepository;
 		this.mongoOperations = mongoOperations;
+		this.matchUpdatePublisher = matchUpdatePublisher;
 	}
 
 	/**
@@ -80,6 +86,14 @@ public class ScoringService {
 			boolean legalDelivery = isLegalDelivery(request.extraType());
 			int totalLegalBalls = toTotalLegalBalls(currentOvers);
 
+			String bowler = request.bowler().trim();
+			boolean startingNewOver = (totalLegalBalls % 6 == 0) && match.getCurrentBowler() == null;
+			if (startingNewOver
+					&& match.getLastCompletedOverBowler() != null
+					&& bowler.equalsIgnoreCase(match.getLastCompletedOverBowler())) {
+				throw new InvalidDeliveryException("The same bowler cannot bowl consecutive overs");
+			}
+
 			int overNumber;
 			int ballNumber;
 			double updatedOvers;
@@ -94,6 +108,17 @@ public class ScoringService {
 				updatedOvers = currentOvers;
 			}
 
+			String striker = request.batsman().trim();
+			String nonStriker = resolveNonStriker(request.nonStriker(), match.getCurrentNonStriker());
+			if (nonStriker != null && nonStriker.equalsIgnoreCase(striker)) {
+				throw new InvalidDeliveryException("Striker and non-striker must be different");
+			}
+
+			String dismissedBatsman = null;
+			if (request.isWicket()) {
+				dismissedBatsman = resolveDismissedBatsman(request.dismissedBatsman(), striker, nonStriker);
+			}
+
 			long nextSequence = ballRepository.findTopByMatchIdOrderBySequenceNumberDesc(matchId)
 					.map(last -> last.getSequenceNumber() + 1)
 					.orElse(1L);
@@ -104,13 +129,15 @@ public class ScoringService {
 					overNumber,
 					ballNumber,
 					nextSequence,
-					request.batsman(),
+					striker,
 					request.bowler());
+			ball.setNonStriker(nonStriker);
 			ball.setRunsScored(request.runsScored());
 			ball.setExtras(request.extras());
 			ball.setExtraType(request.extraType());
 			ball.setWicket(request.isWicket());
 			ball.setWicketType(request.isWicket() ? request.wicketType() : null);
+			ball.setDismissedBatsman(dismissedBatsman);
 			ball.setCommentary(request.commentary());
 
 			Ball savedBall = ballRepository.save(ball);
@@ -118,9 +145,48 @@ public class ScoringService {
 			int totalRuns = request.runsScored() + request.extras();
 			int wicketIncrement = request.isWicket() ? 1 : 0;
 
+			boolean swapOnRuns = computeRunsForStrikeRotation(request) % 2 == 1;
+			boolean overCompleted = legalDelivery && (totalLegalBalls % 6 == 0);
+			boolean shouldSwap = swapOnRuns ^ overCompleted;
+
+			String nextStriker;
+			String nextNonStriker;
+			if (request.isWicket()) {
+				String remainingStriker = dismissedBatsman.equalsIgnoreCase(striker) ? null : striker;
+				String remainingNonStriker =
+						(nonStriker != null && dismissedBatsman.equalsIgnoreCase(nonStriker)) ? null : nonStriker;
+				nextStriker = shouldSwap ? remainingNonStriker : remainingStriker;
+				nextNonStriker = shouldSwap ? remainingStriker : remainingNonStriker;
+			} else {
+				nextStriker = shouldSwap ? nonStriker : striker;
+				nextNonStriker = shouldSwap ? striker : nonStriker;
+			}
+
+			String nextBowler = overCompleted ? null : bowler;
+			String nextLastCompletedOverBowler =
+					overCompleted ? bowler : match.getLastCompletedOverBowler();
+
+			int updatedScore = (battingTeamA ? match.getTeamAScore() : match.getTeamBScore()) + totalRuns;
+			int updatedWickets = currentWickets + wicketIncrement;
+			LifecycleOutcome lifecycle = evaluateLifecycle(
+					match,
+					updatedScore,
+					updatedWickets,
+					totalLegalBalls,
+					nextStriker,
+					nextNonStriker,
+					nextBowler,
+					nextLastCompletedOverBowler);
+
+			Match updatedMatch;
 			try {
-				Match updatedMatch = applyAtomicMatchUpdate(
-						matchId, battingTeamA, totalRuns, wicketIncrement, updatedOvers);
+				updatedMatch = applyAtomicMatchUpdate(
+						matchId,
+						battingTeamA,
+						totalRuns,
+						wicketIncrement,
+						updatedOvers,
+						lifecycle);
 				if (updatedMatch == null) {
 					throw new MatchCompletedException(
 							"Match could not be updated because it is completed or missing");
@@ -132,7 +198,9 @@ public class ScoringService {
 				throw ex;
 			}
 
-			return BallResponse.from(savedBall);
+			BallResponse response = BallResponse.from(savedBall);
+			matchUpdatePublisher.publishMatchUpdate(MatchUpdateEvent.from(updatedMatch, response));
+			return response;
 		} finally {
 			lock.unlock();
 		}
@@ -184,7 +252,8 @@ public class ScoringService {
 			boolean battingTeamA,
 			int totalRuns,
 			int wicketIncrement,
-			double updatedOvers) {
+			double updatedOvers,
+			LifecycleOutcome lifecycle) {
 		String scoreField = battingTeamA ? "teamAScore" : "teamBScore";
 		String wicketsField = battingTeamA ? "teamAWickets" : "teamBWickets";
 		String oversField = battingTeamA ? "teamAOvers" : "teamBOvers";
@@ -194,16 +263,209 @@ public class ScoringService {
 						.and("status").ne(MatchStatus.COMPLETED));
 
 		Update update = new Update()
-				.set("status", MatchStatus.LIVE)
+				.set("status", lifecycle.status())
+				.set("currentInnings", lifecycle.currentInnings())
+				.set("targetScore", lifecycle.targetScore())
+				.set("result", lifecycle.result())
 				.inc(scoreField, totalRuns)
 				.inc(wicketsField, wicketIncrement)
-				.set(oversField, updatedOvers);
+				.set(oversField, updatedOvers)
+				.set("currentStriker", lifecycle.striker())
+				.set("currentNonStriker", lifecycle.nonStriker())
+				.set("currentBowler", lifecycle.bowler())
+				.set("lastCompletedOverBowler", lifecycle.lastCompletedOverBowler());
+
+		if (lifecycle.resetTeamAOversAndWickets()) {
+			update.set("teamAWickets", 0).set("teamAOvers", 0.0);
+		}
+		if (lifecycle.resetTeamBOversAndWickets()) {
+			update.set("teamBWickets", 0).set("teamBOvers", 0.0);
+		}
 
 		return mongoOperations.findAndModify(
 				query,
 				update,
 				FindAndModifyOptions.options().returnNew(true),
 				Match.class);
+	}
+
+	private static LifecycleOutcome evaluateLifecycle(
+			Match match,
+			int updatedScore,
+			int updatedWickets,
+			int updatedTotalLegalBalls,
+			String nextStriker,
+			String nextNonStriker,
+			String nextBowler,
+			String nextLastCompletedOverBowler) {
+		int currentInnings = match.getCurrentInnings();
+		boolean allOut = updatedWickets >= MAX_WICKETS;
+
+		if (match.getMatchType() == MatchType.TEST) {
+			if (currentInnings < 4 && allOut) {
+				int nextInnings = currentInnings + 1;
+				Integer target = nextInnings == 4
+						? Math.max(1, (match.getTeamAScore() - updatedScore) + 1)
+						: match.getTargetScore();
+				return new LifecycleOutcome(
+						MatchStatus.LIVE,
+						nextInnings,
+						target,
+						null,
+						null,
+						null,
+						null,
+						null,
+						nextInnings == 3,
+						nextInnings == 4);
+			}
+			if (currentInnings == 4) {
+				Integer target = match.getTargetScore() != null
+						? match.getTargetScore()
+						: (match.getTeamAScore() + 1);
+				if (updatedScore >= target) {
+					int wicketsRemaining = Math.max(1, MAX_WICKETS - updatedWickets);
+					return completedOutcome(4, target,
+							formatWicketWin(match.getTeamB(), wicketsRemaining));
+				}
+				if (allOut) {
+					if (updatedScore == match.getTeamAScore()) {
+						return completedOutcome(4, target, "Match tied");
+					}
+					if (updatedScore < match.getTeamAScore()) {
+						return completedOutcome(4, target,
+								formatRunWin(match.getTeamA(), match.getTeamAScore() - updatedScore));
+					}
+					return completedOutcome(4, target, "Match drawn");
+				}
+			}
+			return new LifecycleOutcome(
+					MatchStatus.LIVE,
+					currentInnings,
+					match.getTargetScore(),
+					null,
+					nextStriker,
+					nextNonStriker,
+					nextBowler,
+					nextLastCompletedOverBowler,
+					false,
+					false);
+		}
+
+		// Limited-overs (T20 / ODI)
+		int maxOvers = match.getMatchType() == MatchType.T20 ? 20 : 50;
+		boolean oversCompleted = updatedTotalLegalBalls >= maxOvers * 6;
+
+		if (currentInnings == 1 && (allOut || oversCompleted)) {
+			return new LifecycleOutcome(
+					MatchStatus.LIVE,
+					2,
+					updatedScore + 1,
+					null,
+					null,
+					null,
+					null,
+					null,
+					false,
+					false);
+		}
+
+		if (currentInnings == 2) {
+			int target = match.getTargetScore() != null
+					? match.getTargetScore()
+					: (match.getTeamAScore() + 1);
+			if (updatedScore >= target) {
+				int wicketsRemaining = Math.max(1, MAX_WICKETS - updatedWickets);
+				return completedOutcome(2, target,
+						formatWicketWin(match.getTeamB(), wicketsRemaining));
+			}
+			if (allOut || oversCompleted) {
+				if (updatedScore == match.getTeamAScore()) {
+					return completedOutcome(2, target, "Match tied");
+				}
+				return completedOutcome(2, target,
+						formatRunWin(match.getTeamA(), match.getTeamAScore() - updatedScore));
+			}
+		}
+
+		return new LifecycleOutcome(
+				MatchStatus.LIVE,
+				currentInnings,
+				match.getTargetScore(),
+				null,
+				nextStriker,
+				nextNonStriker,
+				nextBowler,
+				nextLastCompletedOverBowler,
+				false,
+				false);
+	}
+
+	private static LifecycleOutcome completedOutcome(int innings, Integer target, String result) {
+		return new LifecycleOutcome(
+				MatchStatus.COMPLETED,
+				innings,
+				target,
+				result,
+				null,
+				null,
+				null,
+				null,
+				false,
+				false);
+	}
+
+	private static String formatRunWin(String winner, int margin) {
+		return winner + " won by " + margin + (margin == 1 ? " run" : " runs");
+	}
+
+	private static String formatWicketWin(String winner, int wicketsRemaining) {
+		return winner + " won by " + wicketsRemaining + (wicketsRemaining == 1 ? " wicket" : " wickets");
+	}
+
+	private record LifecycleOutcome(
+			MatchStatus status,
+			int currentInnings,
+			Integer targetScore,
+			String result,
+			String striker,
+			String nonStriker,
+			String bowler,
+			String lastCompletedOverBowler,
+			boolean resetTeamAOversAndWickets,
+			boolean resetTeamBOversAndWickets) {
+	}
+
+	private static String resolveNonStriker(String requestNonStriker, String currentNonStriker) {
+		if (requestNonStriker != null && !requestNonStriker.isBlank()) {
+			return requestNonStriker.trim();
+		}
+		return currentNonStriker;
+	}
+
+	private static String resolveDismissedBatsman(
+			String requestedDismissed,
+			String striker,
+			String nonStriker) {
+		if (requestedDismissed == null || requestedDismissed.isBlank()) {
+			return striker;
+		}
+		String trimmed = requestedDismissed.trim();
+		if (trimmed.equalsIgnoreCase(striker)) {
+			return striker;
+		}
+		if (nonStriker != null && trimmed.equalsIgnoreCase(nonStriker)) {
+			return nonStriker;
+		}
+		throw new InvalidDeliveryException("Dismissed batsman must be either the striker or non-striker");
+	}
+
+	private static int computeRunsForStrikeRotation(RecordDeliveryRequest request) {
+		return switch (request.extraType()) {
+			case NONE, NO_BALL -> request.runsScored();
+			case BYE, LEG_BYE -> request.extras();
+			case WIDE -> Math.max(0, request.extras() - 1);
+		};
 	}
 
 	private static void validateDeliveryRequest(RecordDeliveryRequest request) {

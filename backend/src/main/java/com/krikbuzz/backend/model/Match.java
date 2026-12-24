@@ -67,6 +67,23 @@ public class Match {
 
 	private TossDecision tossDecision;
 
+	@Size(max = 100, message = "Current striker must not exceed 100 characters")
+	private String currentStriker;
+
+	@Size(max = 100, message = "Current non-striker must not exceed 100 characters")
+	private String currentNonStriker;
+
+	@Size(max = 100, message = "Current bowler must not exceed 100 characters")
+	private String currentBowler;
+
+	@Size(max = 100, message = "Last completed over bowler must not exceed 100 characters")
+	private String lastCompletedOverBowler;
+
+	private Integer targetScore;
+
+	@Size(max = 200, message = "Match result must not exceed 200 characters")
+	private String result;
+
 	@NotNull(message = "Created timestamp is required")
 	private Instant createdAt;
 
@@ -216,6 +233,54 @@ public class Match {
 
 	public void setTossDecision(TossDecision tossDecision) {
 		this.tossDecision = tossDecision;
+	}
+
+	public String getCurrentStriker() {
+		return currentStriker;
+	}
+
+	public void setCurrentStriker(String currentStriker) {
+		this.currentStriker = trimOrNull(currentStriker);
+	}
+
+	public String getCurrentNonStriker() {
+		return currentNonStriker;
+	}
+
+	public void setCurrentNonStriker(String currentNonStriker) {
+		this.currentNonStriker = trimOrNull(currentNonStriker);
+	}
+
+	public String getCurrentBowler() {
+		return currentBowler;
+	}
+
+	public void setCurrentBowler(String currentBowler) {
+		this.currentBowler = trimOrNull(currentBowler);
+	}
+
+	public String getLastCompletedOverBowler() {
+		return lastCompletedOverBowler;
+	}
+
+	public void setLastCompletedOverBowler(String lastCompletedOverBowler) {
+		this.lastCompletedOverBowler = trimOrNull(lastCompletedOverBowler);
+	}
+
+	public Integer getTargetScore() {
+		return targetScore;
+	}
+
+	public void setTargetScore(Integer targetScore) {
+		this.targetScore = targetScore;
+	}
+
+	public String getResult() {
+		return result;
+	}
+
+	public void setResult(String result) {
+		this.result = trimOrNull(result);
 	}
 
 	public Instant getCreatedAt() {
