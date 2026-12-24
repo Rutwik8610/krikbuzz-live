@@ -45,6 +45,26 @@ public class GlobalExceptionHandler {
 		return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage(), null);
 	}
 
+	@ExceptionHandler(ResourceConflictException.class)
+	public ResponseEntity<ApiErrorResponse> handleResourceConflict(ResourceConflictException ex) {
+		return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage(), null);
+	}
+
+	@ExceptionHandler(TooManyRequestsException.class)
+	public ResponseEntity<ApiErrorResponse> handleTooManyRequests(TooManyRequestsException ex) {
+		return buildErrorResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), null);
+	}
+
+	@ExceptionHandler(AiProviderException.class)
+	public ResponseEntity<ApiErrorResponse> handleAiProviderError(AiProviderException ex) {
+		return buildErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), null);
+	}
+
+	@ExceptionHandler(InvalidCredentialsException.class)
+	public ResponseEntity<ApiErrorResponse> handleInvalidCredentials(InvalidCredentialsException ex) {
+		return buildErrorResponse(HttpStatus.UNAUTHORIZED, ex.getMessage(), null);
+	}
+
 	@ExceptionHandler(DuplicateKeyException.class)
 	public ResponseEntity<ApiErrorResponse> handleDuplicateKey(DuplicateKeyException ex) {
 		return buildErrorResponse(HttpStatus.CONFLICT, "Email is already registered", null);

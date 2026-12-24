@@ -1,17 +1,25 @@
 import { useState } from 'react';
-import { Activity, LogIn, Menu, Trophy, X } from 'lucide-react';
+import { Activity, LogIn, LogOut, Menu, ShieldCheck, Trophy, User, UserPlus, X } from 'lucide-react';
+import type { AuthUser } from '../types/auth';
 import type { HealthCheckResult } from '../types/match';
 
-export type NavSection = 'home' | 'matches';
+export type NavSection = 'home' | 'matches' | 'admin' | 'login' | 'register';
 
 interface NavbarProps {
   activeSection: NavSection;
+  user: AuthUser | null;
   onNavigate: (section: NavSection) => void;
-  onLoginClick: () => void;
+  onLogout: () => void;
   health: HealthCheckResult | null;
 }
 
-export function Navbar({ activeSection, onNavigate, onLoginClick, health }: NavbarProps) {
+export function Navbar({
+  activeSection,
+  user,
+  onNavigate,
+  onLogout,
+  health,
+}: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleNav = (section: NavSection) => {
@@ -63,9 +71,23 @@ export function Navbar({ activeSection, onNavigate, onLoginClick, health }: Navb
           >
             Matches
           </button>
+          {user?.role === 'ADMIN' && (
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+                activeSection === 'admin'
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              Admin
+            </button>
+          )}
         </nav>
 
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden items-center gap-2.5 md:flex">
           {health && (
             <span
               title={health.message}
@@ -79,14 +101,45 @@ export function Navbar({ activeSection, onNavigate, onLoginClick, health }: Navb
               {health.ok ? 'API Online' : 'API Status'}
             </span>
           )}
-          <button
-            type="button"
-            onClick={onLoginClick}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:bg-slate-800 hover:text-white"
-          >
-            <LogIn className="h-4 w-4 text-emerald-400" />
-            Login
-          </button>
+
+          {user ? (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200">
+                <User className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="font-semibold">{user.username}</span>
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                  {user.role}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-rose-500/50 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5 text-rose-400" />
+                Logout
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleNav('register')}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-200 transition hover:border-emerald-500/50 hover:bg-slate-800 hover:text-white"
+              >
+                <UserPlus className="h-4 w-4 text-emerald-400" />
+                Register
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNav('login')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <LogIn className="h-4 w-4" />
+                Login
+              </button>
+            </div>
+          )}
         </div>
 
         <button
@@ -124,17 +177,49 @@ export function Navbar({ activeSection, onNavigate, onLoginClick, health }: Navb
             >
               Matches
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onLoginClick();
-              }}
-              className="mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-200"
-            >
-              <LogIn className="h-4 w-4 text-emerald-400" />
-              Login
-            </button>
+            {user?.role === 'ADMIN' && (
+              <button
+                type="button"
+                onClick={() => handleNav('admin')}
+                className={`rounded-lg px-3 py-2 text-left text-sm font-medium ${
+                  activeSection === 'admin'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                Admin Dashboard
+              </button>
+            )}
+            {user ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onLogout();
+                }}
+                className="mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-200"
+              >
+                <LogOut className="h-4 w-4 text-rose-400" />
+                Logout ({user.username})
+              </button>
+            ) : (
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleNav('register')}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-200"
+                >
+                  Register
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNav('login')}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-sm font-semibold text-slate-950"
+                >
+                  Login
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
