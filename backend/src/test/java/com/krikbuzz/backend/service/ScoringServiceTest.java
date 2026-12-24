@@ -58,6 +58,9 @@ class ScoringServiceTest {
 	@Mock
 	private PredictionService predictionService;
 
+	@Mock
+	private InningsSummaryService inningsSummaryService;
+
 	@InjectMocks
 	private ScoringService scoringService;
 
