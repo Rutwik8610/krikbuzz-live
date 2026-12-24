@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
+import { AdminDashboard } from './components/AdminDashboard';
 import { CreateMatchForm } from './components/CreateMatchForm';
 import { DashboardStats } from './components/DashboardStats';
+import { LoginPage } from './components/LoginPage';
 import { MatchCard } from './components/MatchCard';
 import { MatchDetailsModal } from './components/MatchDetailsModal';
 import { Navbar, type NavSection } from './components/Navbar';
 import { NotificationBanner, type NotificationState } from './components/NotificationBanner';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { RegisterPage } from './components/RegisterPage';
+import { useAuth } from './context/AuthContext';
+import { getChatHistory, sendChatMessage } from './services/chatApi';
+import { getMatchCommentary } from './services/commentaryApi';
 import {
   checkHealth,
   createMatch,
@@ -15,6 +22,8 @@ import {
   getMatchesByStatus,
 } from './services/matchApi';
 import { subscribeToMatchUpdates } from './services/matchSocket';
+import type { ChatMessage } from './types/chat';
+import type { CommentaryEntry } from './types/commentary';
 import type {
   CreateMatchRequest,
   Delivery,
@@ -32,9 +41,11 @@ const FILTER_OPTIONS: { label: string; value: StatusFilter }[] = [
   { label: 'Live', value: 'LIVE' },
   { label: 'Upcoming', value: 'UPCOMING' },
   { label: 'Completed', value: 'COMPLETED' },
+  { label: 'Cancelled', value: 'CANCELLED' },
 ];
 
 export function App() {
+  const { user, logout } = useAuth();
   const [activeSection, setActiveSection] = useState<NavSection>('home');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
 
@@ -47,6 +58,10 @@ export function App() {
   const [selectedDeliveries, setSelectedDeliveries] = useState<Delivery[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
+  const [commentaries, setCommentaries] = useState<CommentaryEntry[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [loadingChat, setLoadingChat] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [socketState, setSocketState] = useState<SocketConnectionState>('disconnected');
 
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
@@ -91,7 +106,9 @@ export function App() {
   const handleNavigate = (section: NavSection) => {
     setActiveSection(section);
     if (section === 'matches') {
-      matchesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.setTimeout(() => {
+        matchesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 0);
     } else {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -107,12 +124,14 @@ export function App() {
   };
 
   const fetchMatchAndDeliveries = useCallback(async (id: string) => {
-    const [freshMatch, deliveries] = await Promise.all([
+    const [freshMatch, deliveries, matchCommentary] = await Promise.all([
       getMatchById(id),
       getMatchDeliveries(id),
+      getMatchCommentary(id).catch(() => [] as CommentaryEntry[]),
     ]);
     setSelectedMatch(freshMatch);
     setSelectedDeliveries(deliveries);
+    setCommentaries(matchCommentary);
     setDeliveriesError(null);
   }, []);
 
@@ -156,17 +175,37 @@ export function App() {
     });
   }, []);
 
+  const appendChatMessage = useCallback((incoming: ChatMessage) => {
+    setChatMessages((prev) => {
+      if (prev.some((m) => m.id === incoming.id)) {
+        return prev;
+      }
+      return [...prev, incoming];
+    });
+  }, []);
+
+  const appendCommentary = useCallback((incoming: CommentaryEntry) => {
+    setCommentaries((prev) => {
+      if (prev.some((c) => c.id === incoming.id || c.deliveryId === incoming.deliveryId)) {
+        return prev;
+      }
+      return [...prev, incoming].sort((a, b) => a.sequenceNumber - b.sequenceNumber);
+    });
+  }, []);
+
   useEffect(() => {
-    if (!selectedMatchId || selectedMatchStatus === 'COMPLETED') {
+    if (!selectedMatchId) {
       setSocketState('disconnected');
       return;
     }
 
     return subscribeToMatchUpdates(selectedMatchId, {
       onUpdate: applyMatchUpdateEvent,
+      onChatMessage: appendChatMessage,
+      onCommentary: appendCommentary,
       onStateChange: setSocketState,
     });
-  }, [selectedMatchId, selectedMatchStatus, applyMatchUpdateEvent]);
+  }, [selectedMatchId, applyMatchUpdateEvent, appendChatMessage, appendCommentary]);
 
   useEffect(() => {
     if (!selectedMatchId || selectedMatchStatus !== 'LIVE' || socketState === 'connected') {
@@ -194,10 +233,21 @@ export function App() {
   const handleSelectMatch = async (match: Match) => {
     setSelectedMatch(match);
     setSelectedDeliveries([]);
+    setCommentaries([]);
     setDeliveriesError(null);
+    setChatMessages([]);
+    setChatError(null);
     setLoadingDetails(true);
+    setLoadingChat(true);
     try {
-      await fetchMatchAndDeliveries(match.id);
+      await Promise.all([
+        fetchMatchAndDeliveries(match.id),
+        getChatHistory(match.id)
+          .then(setChatMessages)
+          .catch((err) => {
+            setChatError(err instanceof Error ? err.message : 'Failed to load chat history.');
+          }),
+      ]);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Failed to load match details.';
@@ -205,7 +255,16 @@ export function App() {
       setNotification({ type: 'error', message });
     } finally {
       setLoadingDetails(false);
+      setLoadingChat(false);
     }
+  };
+
+  const handleSendChatMessage = async (content: string) => {
+    if (!selectedMatch) {
+      return;
+    }
+    const created = await sendChatMessage(selectedMatch.id, content);
+    appendChatMessage(created);
   };
 
   const handleRefreshMatch = async (id: string) => {
@@ -225,11 +284,12 @@ export function App() {
     }
   };
 
-  const handleLoginClick = () => {
-    setNotification({
-      type: 'info',
-      message: 'Authentication is not enabled yet. Fan & admin login will be added in a later step.',
-    });
+  const handleLogout = () => {
+    logout();
+    if (activeSection === 'admin') {
+      setActiveSection('home');
+    }
+    setNotification({ type: 'info', message: 'You have been logged out.' });
   };
 
   const liveCount = allMatches.filter((m) => m.status === 'LIVE').length;
@@ -239,8 +299,9 @@ export function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Navbar
         activeSection={activeSection}
+        user={user}
         onNavigate={handleNavigate}
-        onLoginClick={handleLoginClick}
+        onLogout={handleLogout}
         health={health}
       />
 
@@ -250,102 +311,161 @@ export function App() {
           onDismiss={() => setNotification(null)}
         />
 
-        <DashboardStats
-          totalMatches={allMatches.length}
-          liveMatches={liveCount}
-          upcomingMatches={upcomingCount}
-        />
+        {activeSection === 'login' && (
+          <LoginPage
+            onSuccess={() => {
+              setNotification({ type: 'success', message: 'Welcome back to Krikbuzz Live!' });
+              setActiveSection('home');
+            }}
+            onSwitchToRegister={() => setActiveSection('register')}
+          />
+        )}
 
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-5">
-            <CreateMatchForm onCreate={handleCreateMatch} />
-          </div>
+        {activeSection === 'register' && (
+          <RegisterPage
+            onSuccess={() => {
+              setNotification({
+                type: 'success',
+                message: 'Registration successful! Please sign in with your credentials.',
+              });
+              setActiveSection('login');
+            }}
+            onSwitchToLogin={() => setActiveSection('login')}
+          />
+        )}
 
-          <section
-            ref={matchesSectionRef}
-            aria-label="Matches"
-            className="space-y-5 lg:col-span-7"
+        {activeSection === 'admin' && (
+          <ProtectedRoute
+            allowedRoles={['ADMIN']}
+            onRequireLogin={() => setActiveSection('login')}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-xl font-bold text-white">Matches</h1>
-                <p className="text-sm text-slate-400">
-                  Select a match card to inspect live scores and match details.
-                </p>
-              </div>
+            <AdminDashboard
+              currentUser={user}
+              onCreateMatch={handleCreateMatch}
+              onSelectMatch={handleSelectMatch}
+              onNotify={(type, message) => setNotification({ type, message })}
+              onMatchesChanged={() => loadDashboardData(statusFilter, true)}
+            />
+          </ProtectedRoute>
+        )}
 
-              <button
-                type="button"
-                onClick={() => void loadDashboardData(statusFilter)}
-                disabled={loadingMatches}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+        {(activeSection === 'home' || activeSection === 'matches') && (
+          <>
+            <DashboardStats
+              totalMatches={allMatches.length}
+              liveMatches={liveCount}
+              upcomingMatches={upcomingCount}
+            />
+
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+              {user?.role === 'ADMIN' && (
+                <div className="lg:col-span-5">
+                  <CreateMatchForm onCreate={handleCreateMatch} />
+                </div>
+              )}
+
+              <section
+                ref={matchesSectionRef}
+                aria-label="Matches"
+                className={`space-y-5 ${
+                  user?.role === 'ADMIN' ? 'lg:col-span-7' : 'lg:col-span-12'
+                }`}
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingMatches ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-bold text-white">Matches</h1>
+                    <p className="text-sm text-slate-400">
+                      Select a match card to inspect live scores and match details.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void loadDashboardData(statusFilter)}
+                    disabled={loadingMatches}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${loadingMatches ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter matches by status">
+                  {FILTER_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={statusFilter === option.value}
+                      onClick={() => setStatusFilter(option.value)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                        statusFilter === option.value
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:text-white'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+
+                {listError && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-200"
+                  >
+                    {listError}
+                  </div>
+                )}
+
+                {loadingMatches ? (
+                  <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/50 py-16">
+                    <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
+                    <span className="ml-3 text-sm text-slate-300">Loading matches...</span>
+                  </div>
+                ) : displayedMatches.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center">
+                    <p className="text-sm font-medium text-slate-300">No matches found</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Switch the status filter or sign in as an admin to create a match.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {displayedMatches.map((match) => (
+                      <MatchCard key={match.id} match={match} onSelect={handleSelectMatch} />
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
-
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter matches by status">
-              {FILTER_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={statusFilter === option.value}
-                  onClick={() => setStatusFilter(option.value)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                    statusFilter === option.value
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700 hover:text-white'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-
-            {listError && (
-              <div
-                role="alert"
-                className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-200"
-              >
-                {listError}
-              </div>
-            )}
-
-            {loadingMatches ? (
-              <div className="flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-900/50 py-16">
-                <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
-                <span className="ml-3 text-sm text-slate-300">Loading matches...</span>
-              </div>
-            ) : displayedMatches.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-6 py-14 text-center">
-                <p className="text-sm font-medium text-slate-300">No matches found</p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Create a match using the form or switch the status filter.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {displayedMatches.map((match) => (
-                  <MatchCard key={match.id} match={match} onSelect={handleSelectMatch} />
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
+          </>
+        )}
       </main>
 
       <MatchDetailsModal
         match={selectedMatch}
         deliveries={selectedDeliveries}
+        commentaries={commentaries}
         loading={loadingDetails}
         deliveriesError={deliveriesError}
         socketState={socketState}
+        chatMessages={chatMessages}
+        loadingChat={loadingChat}
+        chatError={chatError}
+        currentUser={user}
+        onSendChatMessage={handleSendChatMessage}
+        onRequireLogin={() => {
+          setSelectedMatch(null);
+          setActiveSection('login');
+        }}
         onClose={() => {
           setSelectedMatch(null);
           setSelectedDeliveries([]);
+          setCommentaries([]);
           setDeliveriesError(null);
+          setChatMessages([]);
+          setChatError(null);
           setSocketState('disconnected');
         }}
         onRefresh={handleRefreshMatch}

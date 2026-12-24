@@ -1,5 +1,9 @@
 package com.krikbuzz.backend.websocket;
 
+import com.krikbuzz.backend.dto.ChatMessageResponse;
+import com.krikbuzz.backend.dto.ChatWebSocketEvent;
+import com.krikbuzz.backend.dto.CommentaryResponse;
+import com.krikbuzz.backend.dto.CommentaryWebSocketEvent;
 import com.krikbuzz.backend.dto.MatchUpdateEvent;
 import java.io.IOException;
 import java.net.URI;
@@ -57,16 +61,36 @@ public class MatchWebSocketHandler extends TextWebSocketHandler implements Match
 		if (event == null || event.matchId() == null) {
 			return;
 		}
-		Set<WebSocketSession> sessions = sessionsByMatch.get(event.matchId());
+		broadcast(event.matchId(), event);
+	}
+
+	@Override
+	public void publishChatMessage(String matchId, ChatMessageResponse message) {
+		if (matchId == null || message == null) {
+			return;
+		}
+		broadcast(matchId, ChatWebSocketEvent.of(message));
+	}
+
+	@Override
+	public void publishCommentary(String matchId, CommentaryResponse commentary) {
+		if (matchId == null || commentary == null) {
+			return;
+		}
+		broadcast(matchId, CommentaryWebSocketEvent.of(commentary));
+	}
+
+	private void broadcast(String matchId, Object payloadObject) {
+		Set<WebSocketSession> sessions = sessionsByMatch.get(matchId);
 		if (sessions == null || sessions.isEmpty()) {
 			return;
 		}
 
 		String payload;
 		try {
-			payload = objectMapper.writeValueAsString(event);
+			payload = objectMapper.writeValueAsString(payloadObject);
 		} catch (Exception ex) {
-			log.error("Failed to serialize MatchUpdateEvent for match {}", event.matchId(), ex);
+			log.error("Failed to serialize WebSocket event for match {}", matchId, ex);
 			return;
 		}
 
@@ -84,7 +108,7 @@ public class MatchWebSocketHandler extends TextWebSocketHandler implements Match
 				}
 			} catch (IOException ex) {
 				log.warn("Failed sending WebSocket update to session {} for match {}",
-						session.getId(), event.matchId(), ex);
+						session.getId(), matchId, ex);
 				sessions.remove(session);
 			}
 		}

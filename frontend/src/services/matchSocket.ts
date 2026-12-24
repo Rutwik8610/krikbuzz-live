@@ -1,8 +1,12 @@
 import { API_BASE_URL } from './matchApi';
+import type { ChatMessage, ChatWebSocketEvent } from '../types/chat';
+import type { CommentaryEntry, CommentaryWebSocketEvent } from '../types/commentary';
 import type { MatchUpdateEvent, SocketConnectionState } from '../types/match';
 
 export interface MatchSocketCallbacks {
   onUpdate: (event: MatchUpdateEvent) => void;
+  onChatMessage?: (message: ChatMessage) => void;
+  onCommentary?: (commentary: CommentaryEntry) => void;
   onStateChange?: (state: SocketConnectionState) => void;
   onError?: (message: string) => void;
 }
@@ -60,8 +64,23 @@ export function subscribeToMatchUpdates(
         return;
       }
       try {
-        const parsed = JSON.parse(messageEvent.data) as MatchUpdateEvent;
-        if (parsed && parsed.matchId === matchId && parsed.delivery) {
+        const parsed = JSON.parse(messageEvent.data) as
+          | MatchUpdateEvent
+          | ChatWebSocketEvent
+          | CommentaryWebSocketEvent;
+        if ('eventType' in parsed && parsed.eventType === 'CHAT_MESSAGE' && parsed.message) {
+          if (parsed.message.matchId === matchId) {
+            callbacks.onChatMessage?.(parsed.message);
+          }
+          return;
+        }
+        if ('eventType' in parsed && parsed.eventType === 'COMMENTARY_UPDATE' && parsed.commentary) {
+          if (parsed.commentary.matchId === matchId) {
+            callbacks.onCommentary?.(parsed.commentary);
+          }
+          return;
+        }
+        if ('matchId' in parsed && parsed.matchId === matchId && 'delivery' in parsed && parsed.delivery) {
           callbacks.onUpdate(parsed);
         }
       } catch {

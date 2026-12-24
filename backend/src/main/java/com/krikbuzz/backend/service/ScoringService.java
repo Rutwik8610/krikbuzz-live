@@ -38,17 +38,20 @@ public class ScoringService {
 	private final BallRepository ballRepository;
 	private final MongoOperations mongoOperations;
 	private final MatchUpdatePublisher matchUpdatePublisher;
+	private final LiveCommentaryService liveCommentaryService;
 	private final ConcurrentHashMap<String, ReentrantLock> matchLocks = new ConcurrentHashMap<>();
 
 	public ScoringService(
 			MatchRepository matchRepository,
 			BallRepository ballRepository,
 			MongoOperations mongoOperations,
-			MatchUpdatePublisher matchUpdatePublisher) {
+			MatchUpdatePublisher matchUpdatePublisher,
+			LiveCommentaryService liveCommentaryService) {
 		this.matchRepository = matchRepository;
 		this.ballRepository = ballRepository;
 		this.mongoOperations = mongoOperations;
 		this.matchUpdatePublisher = matchUpdatePublisher;
+		this.liveCommentaryService = liveCommentaryService;
 	}
 
 	/**
@@ -71,8 +74,8 @@ public class ScoringService {
 			Match match = matchRepository.findById(matchId)
 					.orElseThrow(() -> new MatchNotFoundException("Match not found with id: " + matchId));
 
-			if (match.getStatus() == MatchStatus.COMPLETED) {
-				throw new MatchCompletedException("Cannot record delivery for a completed match");
+			if (match.getStatus() == MatchStatus.COMPLETED || match.getStatus() == MatchStatus.CANCELLED) {
+				throw new MatchCompletedException("Cannot record delivery for a completed or cancelled match");
 			}
 
 			boolean battingTeamA = match.getCurrentInnings() % 2 == 1;
@@ -200,6 +203,11 @@ public class ScoringService {
 
 			BallResponse response = BallResponse.from(savedBall);
 			matchUpdatePublisher.publishMatchUpdate(MatchUpdateEvent.from(updatedMatch, response));
+			try {
+				liveCommentaryService.generateCommentaryAsync(updatedMatch, response);
+			} catch (RuntimeException ignored) {
+				// Live commentary failure must never block or roll back scoring
+			}
 			return response;
 		} finally {
 			lock.unlock();
