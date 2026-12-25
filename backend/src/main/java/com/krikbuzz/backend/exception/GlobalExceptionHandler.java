@@ -55,6 +55,11 @@ public class GlobalExceptionHandler {
 		return buildErrorResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), null);
 	}
 
+	@ExceptionHandler(ChatModerationException.class)
+	public ResponseEntity<ApiErrorResponse> handleChatModeration(ChatModerationException ex) {
+		return buildErrorResponse(HttpStatus.valueOf(422), ex.getMessage(), null);
+	}
+
 	@ExceptionHandler(AiProviderException.class)
 	public ResponseEntity<ApiErrorResponse> handleAiProviderError(AiProviderException ex) {
 		return buildErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), null);

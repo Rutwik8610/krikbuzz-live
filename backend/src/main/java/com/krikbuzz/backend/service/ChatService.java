@@ -2,6 +2,7 @@ package com.krikbuzz.backend.service;
 
 import com.krikbuzz.backend.dto.ChatMessageResponse;
 import com.krikbuzz.backend.dto.SendChatMessageRequest;
+import com.krikbuzz.backend.exception.ChatModerationException;
 import com.krikbuzz.backend.exception.InvalidCredentialsException;
 import com.krikbuzz.backend.exception.InvalidDeliveryException;
 import com.krikbuzz.backend.exception.MatchNotFoundException;
@@ -23,6 +24,9 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
@@ -32,17 +36,27 @@ import org.springframework.stereotype.Service;
 @Service
 public class ChatService {
 
+	private static final Logger log = LoggerFactory.getLogger(ChatService.class);
+
 	private static final int MAX_HISTORY_SIZE = 100;
 	private static final int MAX_MESSAGES_PER_WINDOW = 5;
 	private static final Duration RATE_LIMIT_WINDOW = Duration.ofSeconds(10);
 	private static final Duration DUPLICATE_COOLDOWN = Duration.ofSeconds(5);
 	private static final Pattern URL_PATTERN = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
 	private static final Set<String> BLOCKED_TERMS = Set.of("spamlink", "abuse", "scam");
+	private static final String MODERATION_SYSTEM_PROMPT = """
+			You are a moderator for a live cricket fan chat.
+			Reply with ONLY "ALLOW" or "BLOCK: <short reason>".
+			Normal cricket banter, excitement, cheering, and criticism of players/shots are ALLOWED.
+			Reply BLOCK ONLY if the message contains hate speech, slurs, harassment, threats, or explicit sexual abuse.
+			If uncertain, reply ALLOW.
+			""";
 
 	private final ChatMessageRepository chatMessageRepository;
 	private final MatchRepository matchRepository;
 	private final UserRepository userRepository;
 	private final MatchUpdatePublisher matchUpdatePublisher;
+	private final LlmClient llmClient;
 
 	private final ConcurrentHashMap<String, Deque<Instant>> recentTimestampsByUser = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, LastMessageRecord> lastMessageByUser = new ConcurrentHashMap<>();
@@ -52,10 +66,21 @@ public class ChatService {
 			MatchRepository matchRepository,
 			UserRepository userRepository,
 			MatchUpdatePublisher matchUpdatePublisher) {
+		this(chatMessageRepository, matchRepository, userRepository, matchUpdatePublisher, null);
+	}
+
+	@Autowired
+	public ChatService(
+			ChatMessageRepository chatMessageRepository,
+			MatchRepository matchRepository,
+			UserRepository userRepository,
+			MatchUpdatePublisher matchUpdatePublisher,
+			LlmClient llmClient) {
 		this.chatMessageRepository = chatMessageRepository;
 		this.matchRepository = matchRepository;
 		this.userRepository = userRepository;
 		this.matchUpdatePublisher = matchUpdatePublisher;
+		this.llmClient = llmClient;
 	}
 
 	public List<ChatMessageResponse> getChatHistory(String matchId) {
@@ -84,6 +109,7 @@ public class ChatService {
 				.orElseThrow(() -> new InvalidCredentialsException("Authenticated user not found"));
 
 		String cleanedContent = sanitizeAndModerate(request.content());
+		runAiModeration(cleanedContent);
 		enforceSpamProtection(sender.getId(), cleanedContent);
 
 		ChatMessage saved = chatMessageRepository.save(
@@ -106,16 +132,34 @@ public class ChatService {
 			throw new InvalidDeliveryException("Message must not exceed 300 characters");
 		}
 		if (URL_PATTERN.matcher(collapsed).find()) {
-			throw new InvalidDeliveryException("Links are not allowed in fan chat");
+			throw new ChatModerationException("Links are not allowed in fan chat");
 		}
 
 		String lower = collapsed.toLowerCase(Locale.ROOT);
 		for (String term : BLOCKED_TERMS) {
 			if (lower.contains(term)) {
-				throw new InvalidDeliveryException("Message blocked by chat moderation");
+				throw new ChatModerationException("Message blocked by chat moderation");
 			}
 		}
 		return collapsed;
+	}
+
+	private void runAiModeration(String cleanedContent) {
+		if (llmClient == null) {
+			return;
+		}
+		try {
+			String verdict = llmClient.generateAnswer(
+					MODERATION_SYSTEM_PROMPT,
+					"FAN_MESSAGE: " + cleanedContent);
+			if (verdict != null && verdict.trim().toUpperCase(Locale.ROOT).startsWith("BLOCK")) {
+				throw new ChatModerationException("Message blocked by AI chat moderation");
+			}
+		} catch (ChatModerationException ex) {
+			throw ex;
+		} catch (Exception ex) {
+			log.debug("AI chat moderation unavailable; allowing message: {}", ex.getMessage());
+		}
 	}
 
 	private void enforceSpamProtection(String userId, String content) {

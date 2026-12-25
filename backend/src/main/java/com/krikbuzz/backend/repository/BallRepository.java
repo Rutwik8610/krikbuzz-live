@@ -40,4 +40,10 @@ public interface BallRepository extends MongoRepository<Ball, String> {
 	 */
 	List<Ball> findByMatchIdAndInningsAndOverNumberOrderBySequenceNumberAsc(
 			String matchId, int innings, int overNumber);
+
+	/**
+	 * Retrieves all deliveries for a match after the given sequence number, ordered ascending.
+	 */
+	List<Ball> findByMatchIdAndSequenceNumberGreaterThanOrderBySequenceNumberAsc(
+			String matchId, long sequenceNumber);
 }

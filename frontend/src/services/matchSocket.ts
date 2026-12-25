@@ -13,14 +13,18 @@ export interface MatchSocketCallbacks {
   onError?: (message: string) => void;
 }
 
-function buildMatchWebSocketUrl(matchId: string): string {
+function buildMatchWebSocketUrl(matchId: string, lastSeq?: number): string {
   const wsBase = API_BASE_URL.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
-  return `${wsBase}/ws/matches/${encodeURIComponent(matchId)}`;
+  const base = `${wsBase}/ws/matches/${encodeURIComponent(matchId)}`;
+  if (typeof lastSeq === 'number' && Number.isInteger(lastSeq) && lastSeq >= 0) {
+    return `${base}?lastSeq=${lastSeq}`;
+  }
+  return base;
 }
 
 /**
  * Subscribes to real-time updates for a single match with automatic exponential-backoff
- * reconnection. Returns a cleanup function that closes the socket and cancels retries.
+ * reconnection and `lastSeq` replay. Returns a cleanup function that closes the socket.
  */
 export function subscribeToMatchUpdates(
   matchId: string,
@@ -30,6 +34,7 @@ export function subscribeToMatchUpdates(
   let reconnectTimer: number | null = null;
   let closedByCaller = false;
   let attempt = 0;
+  let highestSeq: number | undefined;
 
   const clearReconnectTimer = () => {
     if (reconnectTimer !== null) {
@@ -46,7 +51,7 @@ export function subscribeToMatchUpdates(
     callbacks.onStateChange?.(attempt === 0 ? 'connecting' : 'reconnecting');
 
     try {
-      socket = new WebSocket(buildMatchWebSocketUrl(matchId));
+      socket = new WebSocket(buildMatchWebSocketUrl(matchId, highestSeq));
     } catch {
       scheduleReconnect('Unable to open live WebSocket connection.');
       return;
@@ -94,6 +99,10 @@ export function subscribeToMatchUpdates(
           return;
         }
         if ('matchId' in parsed && parsed.matchId === matchId && 'delivery' in parsed && parsed.delivery) {
+          const seq = parsed.delivery.sequenceNumber;
+          if (typeof seq === 'number' && Number.isFinite(seq)) {
+            highestSeq = highestSeq === undefined ? seq : Math.max(highestSeq, seq);
+          }
           callbacks.onUpdate(parsed);
         }
       } catch {
