@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { AdminDashboard } from './components/AdminDashboard';
-import { CreateMatchForm } from './components/CreateMatchForm';
 import { DashboardStats } from './components/DashboardStats';
+import { HomePage } from './components/HomePage';
 import { LeaderboardPage } from './components/LeaderboardPage';
 import { LoginPage } from './components/LoginPage';
 import { MatchCard } from './components/MatchCard';
@@ -47,9 +47,28 @@ const FILTER_OPTIONS: { label: string; value: StatusFilter }[] = [
   { label: 'Cancelled', value: 'CANCELLED' },
 ];
 
+const SECTION_TO_PATH: Record<NavSection, string> = {
+  home: '/',
+  matches: '/matches',
+  leaderboard: '/leaderboard',
+  admin: '/admin',
+  login: '/login',
+  register: '/register',
+};
+
+function pathToSection(pathname: string): NavSection {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  const entry = (Object.entries(SECTION_TO_PATH) as [NavSection, string][]).find(
+    ([, path]) => path === normalized,
+  );
+  return entry ? entry[0] : 'home';
+}
+
 export function App() {
   const { user, logout } = useAuth();
-  const [activeSection, setActiveSection] = useState<NavSection>('home');
+  const [activeSection, setActiveSection] = useState<NavSection>(() =>
+    pathToSection(window.location.pathname),
+  );
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
 
   const [allMatches, setAllMatches] = useState<Match[]>([]);
@@ -107,16 +126,22 @@ export function App() {
     void checkHealth().then(setHealth);
   }, []);
 
-  const handleNavigate = (section: NavSection) => {
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveSection(pathToSection(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const handleNavigate = useCallback((section: NavSection) => {
     setActiveSection(section);
-    if (section === 'matches') {
-      window.setTimeout(() => {
-        matchesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 0);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    const targetPath = SECTION_TO_PATH[section];
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ section }, '', targetPath);
     }
-  };
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const handleCreateMatch = async (payload: CreateMatchRequest) => {
     const created = await createMatch(payload);
@@ -310,7 +335,7 @@ export function App() {
   const handleLogout = () => {
     logout();
     if (activeSection === 'admin') {
-      setActiveSection('home');
+      handleNavigate('home');
     }
     setNotification({ type: 'info', message: 'You have been logged out.' });
   };
@@ -338,9 +363,9 @@ export function App() {
           <LoginPage
             onSuccess={() => {
               setNotification({ type: 'success', message: 'Welcome back to Krikbuzz Live!' });
-              setActiveSection('home');
+              handleNavigate('matches');
             }}
-            onSwitchToRegister={() => setActiveSection('register')}
+            onSwitchToRegister={() => handleNavigate('register')}
           />
         )}
 
@@ -351,16 +376,16 @@ export function App() {
                 type: 'success',
                 message: 'Registration successful! Please sign in with your credentials.',
               });
-              setActiveSection('login');
+              handleNavigate('login');
             }}
-            onSwitchToLogin={() => setActiveSection('login')}
+            onSwitchToLogin={() => handleNavigate('login')}
           />
         )}
 
         {activeSection === 'admin' && (
           <ProtectedRoute
             allowedRoles={['ADMIN']}
-            onRequireLogin={() => setActiveSection('login')}
+            onRequireLogin={() => handleNavigate('login')}
           >
             <AdminDashboard
               currentUser={user}
@@ -374,7 +399,9 @@ export function App() {
 
         {activeSection === 'leaderboard' && <LeaderboardPage matches={allMatches} />}
 
-        {(activeSection === 'home' || activeSection === 'matches') && (
+        {activeSection === 'home' && <HomePage user={user} onNavigate={handleNavigate} />}
+
+        {activeSection === 'matches' && (
           <>
             <DashboardStats
               totalMatches={allMatches.length}
@@ -383,18 +410,10 @@ export function App() {
             />
 
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-              {user?.role === 'ADMIN' && (
-                <div className="lg:col-span-5">
-                  <CreateMatchForm onCreate={handleCreateMatch} />
-                </div>
-              )}
-
               <section
                 ref={matchesSectionRef}
                 aria-label="Matches"
-                className={`space-y-5 ${
-                  user?.role === 'ADMIN' ? 'lg:col-span-7' : 'lg:col-span-12'
-                }`}
+                className="space-y-5 lg:col-span-12"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -483,7 +502,7 @@ export function App() {
         onSendChatMessage={handleSendChatMessage}
         onRequireLogin={() => {
           setSelectedMatch(null);
-          setActiveSection('login');
+          handleNavigate('login');
         }}
         onClose={() => {
           setSelectedMatch(null);
