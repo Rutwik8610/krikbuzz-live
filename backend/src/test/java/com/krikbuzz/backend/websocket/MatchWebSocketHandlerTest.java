@@ -5,15 +5,23 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.krikbuzz.backend.dto.BallResponse;
 import com.krikbuzz.backend.dto.MatchUpdateEvent;
+import com.krikbuzz.backend.model.Ball;
 import com.krikbuzz.backend.model.ExtraType;
+import com.krikbuzz.backend.model.Match;
 import com.krikbuzz.backend.model.MatchStatus;
+import com.krikbuzz.backend.model.MatchType;
+import com.krikbuzz.backend.repository.BallRepository;
+import com.krikbuzz.backend.repository.MatchRepository;
 import java.net.URI;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -60,6 +68,45 @@ class MatchWebSocketHandlerTest {
 		assertEquals("demo", MatchWebSocketHandler.extractMatchId(URI.create("ws://localhost:8080/ws/matches/demo")));
 		assertNull(MatchWebSocketHandler.extractMatchId(URI.create("ws://localhost:8080/ws/matches/")));
 		assertNull(MatchWebSocketHandler.extractMatchId(null));
+	}
+
+	@Test
+	void extractLastSeqHandlesValidInvalidAndMissingValuesSafely() {
+		assertEquals(5L, MatchWebSocketHandler.extractLastSeq(
+				URI.create("ws://localhost:8080/ws/matches/demo?lastSeq=5")));
+		assertEquals(0L, MatchWebSocketHandler.extractLastSeq(
+				URI.create("ws://localhost:8080/ws/matches/demo?lastSeq=0")));
+		assertNull(MatchWebSocketHandler.extractLastSeq(
+				URI.create("ws://localhost:8080/ws/matches/demo?lastSeq=-1")));
+		assertNull(MatchWebSocketHandler.extractLastSeq(
+				URI.create("ws://localhost:8080/ws/matches/demo?lastSeq=abc")));
+		assertNull(MatchWebSocketHandler.extractLastSeq(
+				URI.create("ws://localhost:8080/ws/matches/demo")));
+	}
+
+	@Test
+	void reconnectWithLastSeqReplaysMissedDeliveriesInOrder() throws Exception {
+		MatchRepository matchRepo = mock(MatchRepository.class);
+		BallRepository ballRepo = mock(BallRepository.class);
+		MatchWebSocketHandler handler = new MatchWebSocketHandler(objectMapper, matchRepo, ballRepo);
+
+		Match match = new Match("India", "Australia", "MCG", MatchType.T20);
+		match.setId("m-1");
+		match.setStatus(MatchStatus.LIVE);
+
+		Ball b2 = new Ball("m-1", 1, 0, 2, 2L, "Rohit", "Starc");
+		b2.setId("b-2");
+		Ball b3 = new Ball("m-1", 1, 0, 3, 3L, "Rohit", "Starc");
+		b3.setId("b-3");
+
+		when(matchRepo.findById("m-1")).thenReturn(Optional.of(match));
+		when(ballRepo.findByMatchIdAndSequenceNumberGreaterThanOrderBySequenceNumberAsc("m-1", 1L))
+				.thenReturn(List.of(b2, b3));
+
+		WebSocketSession session = mockSession("s-replay", "/ws/matches/m-1?lastSeq=1", true);
+		handler.afterConnectionEstablished(session);
+
+		verify(session, times(2)).sendMessage(any(TextMessage.class));
 	}
 
 	private static WebSocketSession mockSession(String id, String path, boolean open) {

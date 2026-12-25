@@ -3,13 +3,15 @@ package com.krikbuzz.backend.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.krikbuzz.backend.dto.ChatMessageResponse;
 import com.krikbuzz.backend.dto.SendChatMessageRequest;
-import com.krikbuzz.backend.exception.InvalidDeliveryException;
+import com.krikbuzz.backend.exception.AiProviderException;
+import com.krikbuzz.backend.exception.ChatModerationException;
 import com.krikbuzz.backend.exception.MatchNotFoundException;
 import com.krikbuzz.backend.exception.TooManyRequestsException;
 import com.krikbuzz.backend.model.ChatMessage;
@@ -47,6 +49,9 @@ class ChatServiceTest {
 	@Mock
 	private MatchUpdatePublisher matchUpdatePublisher;
 
+	@Mock
+	private LlmClient llmClient;
+
 	@InjectMocks
 	private ChatService chatService;
 
@@ -80,10 +85,34 @@ class ChatServiceTest {
 		when(matchRepository.existsById("m-1")).thenReturn(true);
 		when(userRepository.findByEmail("fan1@krikbuzz.local")).thenReturn(Optional.of(user));
 
-		assertThrows(InvalidDeliveryException.class, () -> chatService.sendMessage(
+		assertThrows(ChatModerationException.class, () -> chatService.sendMessage(
 				"m-1", "fan1@krikbuzz.local", new SendChatMessageRequest("Check https://evil.example")));
-		assertThrows(InvalidDeliveryException.class, () -> chatService.sendMessage(
+		assertThrows(ChatModerationException.class, () -> chatService.sendMessage(
 				"m-1", "fan1@krikbuzz.local", new SendChatMessageRequest("This is a scam")));
+	}
+
+	@Test
+	void aiModerationBlocksAbuseAllowsValidChatAndFailsOpenOnProviderError() {
+		User user = new User("fan2", "fan2@krikbuzz.local", "$2a$10$hash", UserRole.FAN);
+		user.setId("u-ai");
+		when(matchRepository.existsById("m-1")).thenReturn(true);
+		when(userRepository.findByEmail("fan2@krikbuzz.local")).thenReturn(Optional.of(user));
+		when(chatMessageRepository.save(any(ChatMessage.class))).thenAnswer(inv -> inv.getArgument(0));
+
+		when(llmClient.generateAnswer(anyString(), anyString())).thenReturn("BLOCK: harassment");
+		assertThrows(ChatModerationException.class, () -> chatService.sendMessage(
+				"m-1", "fan2@krikbuzz.local", new SendChatMessageRequest("hostile message")));
+
+		when(llmClient.generateAnswer(anyString(), anyString())).thenReturn("ALLOW");
+		ChatMessageResponse allowed = chatService.sendMessage(
+				"m-1", "fan2@krikbuzz.local", new SendChatMessageRequest("Great bowling spell!"));
+		assertEquals("Great bowling spell!", allowed.content());
+
+		when(llmClient.generateAnswer(anyString(), anyString()))
+				.thenThrow(new AiProviderException("Provider down"));
+		ChatMessageResponse fallbackAllowed = chatService.sendMessage(
+				"m-1", "fan2@krikbuzz.local", new SendChatMessageRequest("What a match!"));
+		assertEquals("What a match!", fallbackAllowed.content());
 	}
 
 	@Test

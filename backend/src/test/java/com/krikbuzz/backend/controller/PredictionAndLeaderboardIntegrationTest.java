@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.krikbuzz.backend.config.PredictionPointsProperties;
 import com.krikbuzz.backend.dto.RecordDeliveryRequest;
 import com.krikbuzz.backend.model.ExtraType;
 import com.krikbuzz.backend.model.Match;
@@ -70,6 +71,9 @@ class PredictionAndLeaderboardIntegrationTest {
 
 	@Autowired
 	private ScoringService scoringService;
+
+	@Autowired
+	private PredictionPointsProperties pointsConfig;
 
 	private final List<String> createdMatchIds = new ArrayList<>();
 	private final List<String> createdUserIds = new ArrayList<>();
@@ -190,7 +194,7 @@ class PredictionAndLeaderboardIntegrationTest {
 		predictionService.evaluateMatchPredictions(match);
 
 		User updatedFanOne = userRepository.findById(fanOne.getId()).orElseThrow();
-		assertEquals(PredictionService.POINTS_MATCH_WINNER, updatedFanOne.getPredictionPoints());
+		assertEquals(pointsConfig.getMatchWinner(), updatedFanOne.getPredictionPoints());
 		assertEquals(1, updatedFanOne.getCorrectPredictions());
 
 		var myPreds = predictionRepository.findByMatchIdAndUserIdOrderByCreatedAtAsc(
@@ -205,7 +209,7 @@ class PredictionAndLeaderboardIntegrationTest {
 				.andExpect(jsonPath("$.scope").value("MATCH"))
 				.andExpect(jsonPath("$.content", hasSize(1)))
 				.andExpect(jsonPath("$.content[0].username").value("fan_one"))
-				.andExpect(jsonPath("$.content[0].points").value(PredictionService.POINTS_MATCH_WINNER))
+				.andExpect(jsonPath("$.content[0].points").value(pointsConfig.getMatchWinner()))
 				.andExpect(jsonPath("$.content[0].rank").value(1))
 				.andExpect(jsonPath("$.totalElements").value(2))
 				.andExpect(jsonPath("$.totalPages").value(2));
@@ -283,8 +287,10 @@ class PredictionAndLeaderboardIntegrationTest {
 				ExtraType.NONE, false, null, null, "Dot"));
 
 		User updatedFan = userRepository.findById(fan.getId()).orElseThrow();
-		// Ball #1 exact (25) + Over extras exact (25) + Over runs range (20) = 70 points
-		assertEquals(70, updatedFan.getPredictionPoints());
+		int expectedPoints = pointsConfig.getNextBallRuns()
+				+ pointsConfig.getNextOverExtrasExact()
+				+ pointsConfig.getNextOverRunsRange();
+		assertEquals(expectedPoints, updatedFan.getPredictionPoints());
 		assertEquals(3, updatedFan.getCorrectPredictions());
 	}
 

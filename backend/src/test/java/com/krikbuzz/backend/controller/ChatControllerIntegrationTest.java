@@ -3,6 +3,8 @@ package com.krikbuzz.backend.controller;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -17,6 +19,7 @@ import com.krikbuzz.backend.repository.ChatMessageRepository;
 import com.krikbuzz.backend.repository.MatchRepository;
 import com.krikbuzz.backend.repository.UserRepository;
 import com.krikbuzz.backend.security.JwtService;
+import com.krikbuzz.backend.service.LlmClient;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -31,6 +34,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -69,6 +73,9 @@ class ChatControllerIntegrationTest {
 	@Autowired
 	private ObjectMapper objectMapper;
 
+	@MockitoBean
+	private LlmClient llmClient;
+
 	private String createdMatchId;
 	private String createdUserId;
 
@@ -97,6 +104,7 @@ class ChatControllerIntegrationTest {
 				passwordEncoder.encode("Pass1234!"), UserRole.FAN));
 		createdUserId = fan.getId();
 		String fanToken = jwtService.generateToken(fan);
+		when(llmClient.generateAnswer(anyString(), anyString())).thenReturn("ALLOW");
 
 		// Unauthenticated POST rejected with 401
 		mockMvc.perform(post("/api/matches/{matchId}/chat", createdMatchId)
@@ -154,5 +162,12 @@ class ChatControllerIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"content\": \"   \"}"))
 				.andExpect(status().isBadRequest());
+
+		// Moderated message -> 422
+		mockMvc.perform(post("/api/matches/{matchId}/chat", createdMatchId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + fanToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"content\": \"This is a scam link\"}"))
+				.andExpect(status().is(422));
 	}
 }
