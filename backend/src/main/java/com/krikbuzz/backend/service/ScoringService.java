@@ -287,7 +287,7 @@ public class ScoringService {
 
 		Query query = Query.query(
 				Criteria.where("_id").is(matchId)
-						.and("status").ne(MatchStatus.COMPLETED));
+						.and("status").nin(MatchStatus.COMPLETED, MatchStatus.CANCELLED));
 
 		Update update = new Update()
 				.set("status", lifecycle.status())
