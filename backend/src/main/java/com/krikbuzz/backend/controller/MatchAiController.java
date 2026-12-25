@@ -6,6 +6,7 @@ import com.krikbuzz.backend.service.MatchAiService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,7 +33,9 @@ public class MatchAiController {
 			@Valid @RequestBody AskMatchRequest request,
 			Authentication authentication,
 			HttpServletRequest httpRequest) {
-		String callerKey = authentication != null && authentication.isAuthenticated()
+		String callerKey = authentication != null
+				&& authentication.isAuthenticated()
+				&& !(authentication instanceof AnonymousAuthenticationToken)
 				? authentication.getName()
 				: httpRequest.getRemoteAddr();
 		return ResponseEntity.ok(matchAiService.askMatch(matchId, callerKey, request));
