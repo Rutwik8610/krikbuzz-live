@@ -8,12 +8,17 @@ import com.krikbuzz.backend.model.Match;
 import com.krikbuzz.backend.model.MatchStatus;
 import com.krikbuzz.backend.model.MatchType;
 import com.krikbuzz.backend.model.TossDecision;
+import com.krikbuzz.backend.repository.BallRepository;
+import com.krikbuzz.backend.repository.CommentaryRepository;
+import com.krikbuzz.backend.repository.InningsSummaryRepository;
 import com.krikbuzz.backend.repository.MatchRepository;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -54,10 +59,33 @@ public class MatchSimulatorService {
 
 	private final MatchRepository matchRepository;
 	private final ScoringService scoringService;
+	private final BallRepository ballRepository;
+	private final CommentaryRepository commentaryRepository;
+	private final InningsSummaryRepository inningsSummaryRepository;
+	private final boolean loopEnabled;
+	private final int resetDelayTicks;
+	private int completedPauseTicks = 0;
 
 	public MatchSimulatorService(MatchRepository matchRepository, ScoringService scoringService) {
+		this(matchRepository, scoringService, null, null, null, true, 20);
+	}
+
+	@Autowired
+	public MatchSimulatorService(
+			MatchRepository matchRepository,
+			ScoringService scoringService,
+			BallRepository ballRepository,
+			CommentaryRepository commentaryRepository,
+			InningsSummaryRepository inningsSummaryRepository,
+			@Value("${app.simulator.loop-enabled:true}") boolean loopEnabled,
+			@Value("${app.simulator.reset-delay-ticks:20}") int resetDelayTicks) {
 		this.matchRepository = matchRepository;
 		this.scoringService = scoringService;
+		this.ballRepository = ballRepository;
+		this.commentaryRepository = commentaryRepository;
+		this.inningsSummaryRepository = inningsSummaryRepository;
+		this.loopEnabled = loopEnabled;
+		this.resetDelayTicks = Math.max(0, resetDelayTicks);
 	}
 
 	/**
@@ -83,8 +111,19 @@ public class MatchSimulatorService {
 		Match demoMatch = ensureDemoMatchExists();
 
 		if (demoMatch.getStatus() == MatchStatus.COMPLETED) {
-			log.debug("Demo match {} already completed; simulator idle.", DEMO_MATCH_ID);
-			return;
+			if (!loopEnabled) {
+				log.debug("Demo match {} already completed; simulator idle.", DEMO_MATCH_ID);
+				return;
+			}
+			completedPauseTicks++;
+			if (completedPauseTicks <= resetDelayTicks) {
+				log.debug("Demo match {} completed; pausing before restart ({}/{})",
+						DEMO_MATCH_ID, completedPauseTicks, resetDelayTicks);
+				return;
+			}
+			demoMatch = resetDemoMatch();
+		} else {
+			completedPauseTicks = 0;
 		}
 
 		RecordDeliveryRequest delivery = generateRealisticDelivery(demoMatch, ThreadLocalRandom.current());
@@ -106,6 +145,29 @@ public class MatchSimulatorService {
 	 */
 	public Match ensureDemoMatchExists() {
 		return matchRepository.findById(DEMO_MATCH_ID).orElseGet(this::createDemoMatchSafely);
+	}
+
+	private Match resetDemoMatch() {
+		completedPauseTicks = 0;
+		if (ballRepository != null) {
+			ballRepository.deleteAll(
+					ballRepository.findByMatchIdOrderBySequenceNumberAsc(DEMO_MATCH_ID));
+		}
+		if (commentaryRepository != null) {
+			commentaryRepository.deleteAll(
+					commentaryRepository.findByMatchIdOrderBySequenceNumberAsc(DEMO_MATCH_ID));
+		}
+		if (inningsSummaryRepository != null) {
+			inningsSummaryRepository.deleteAll(
+					inningsSummaryRepository.findByMatchIdOrderByInningsAsc(DEMO_MATCH_ID));
+		}
+		Match fresh = new Match("India", "Australia", "Wankhede Stadium", MatchType.T20);
+		fresh.setId(DEMO_MATCH_ID);
+		fresh.setTossWinner("India");
+		fresh.setTossDecision(TossDecision.BAT);
+		Match saved = matchRepository.save(fresh);
+		log.info("Restarted demo match '{}' after completion pause.", DEMO_MATCH_ID);
+		return saved;
 	}
 
 	private Match createDemoMatchSafely() {
