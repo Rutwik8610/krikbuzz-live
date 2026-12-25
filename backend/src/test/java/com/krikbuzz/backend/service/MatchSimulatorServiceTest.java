@@ -19,10 +19,10 @@ import com.krikbuzz.backend.repository.MatchRepository;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Random;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -38,8 +38,12 @@ class MatchSimulatorServiceTest {
 	@Mock
 	private ScoringService scoringService;
 
-	@InjectMocks
 	private MatchSimulatorService simulatorService;
+
+	@BeforeEach
+	void setUp() {
+		simulatorService = new MatchSimulatorService(matchRepository, scoringService);
+	}
 
 	@Test
 	void ensureDemoMatchExistsCreatesIndiaVsAustraliaWhenAbsent() {
@@ -85,6 +89,35 @@ class MatchSimulatorServiceTest {
 		simulatorService.simulateTick();
 
 		verify(scoringService, never()).recordDelivery(any(), any());
+	}
+
+	@Test
+	void simulateTickResetsAndRestartsDemoMatchAfterPauseTicks() {
+		Match completed = new Match("India", "Australia", "Wankhede Stadium", MatchType.T20);
+		completed.setId(MatchSimulatorService.DEMO_MATCH_ID);
+		completed.setStatus(MatchStatus.COMPLETED);
+
+		Match fresh = new Match("India", "Australia", "Wankhede Stadium", MatchType.T20);
+		fresh.setId(MatchSimulatorService.DEMO_MATCH_ID);
+		fresh.setStatus(MatchStatus.UPCOMING);
+
+		when(matchRepository.findById(MatchSimulatorService.DEMO_MATCH_ID)).thenReturn(Optional.of(completed));
+		when(matchRepository.save(any(Match.class))).thenReturn(fresh);
+		when(scoringService.recordDelivery(eq(MatchSimulatorService.DEMO_MATCH_ID), any(RecordDeliveryRequest.class)))
+				.thenReturn(new BallResponse(
+						"b-1", MatchSimulatorService.DEMO_MATCH_ID, 1, 0, 1, 1L,
+						"Rohit Sharma", "Mitchell Starc", 1, 0, ExtraType.NONE, false, null, "Single", Instant.now()));
+
+		// 20 pause ticks do not record a delivery
+		for (int i = 0; i < 20; i++) {
+			simulatorService.simulateTick();
+		}
+		verify(scoringService, never()).recordDelivery(any(), any());
+
+		// 21st tick resets demo match and records the first delivery of the new match
+		simulatorService.simulateTick();
+		verify(matchRepository).save(any(Match.class));
+		verify(scoringService).recordDelivery(eq(MatchSimulatorService.DEMO_MATCH_ID), any(RecordDeliveryRequest.class));
 	}
 
 	@Test
