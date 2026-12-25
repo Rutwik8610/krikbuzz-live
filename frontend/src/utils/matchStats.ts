@@ -1,5 +1,20 @@
 import type { BatsmanStats, BowlerStats, Delivery, Match } from '../types/match';
 
+export interface FallOfWicket {
+  score: number;
+  wicketNumber: number;
+  batsman: string;
+  overLabel: string;
+}
+
+export interface ExtrasBreakdown {
+  total: number;
+  wides: number;
+  noBalls: number;
+  byes: number;
+  legByes: number;
+}
+
 export interface InningsSummary {
   innings: number;
   availableInnings: number[];
@@ -9,7 +24,42 @@ export interface InningsSummary {
   bowlers: BowlerStats[];
   currentBowler: BowlerStats | null;
   recentDeliveries: Delivery[];
+  totalRuns: number;
+  totalWickets: number;
+  totalOvers: string;
+  extras: ExtrasBreakdown;
+  yetToBat: string[];
+  fallOfWickets: FallOfWicket[];
 }
+
+const BUILT_IN_LINEUPS: Record<string, string[]> = {
+  india: [
+    'Rohit Sharma',
+    'Shubman Gill',
+    'Virat Kohli',
+    'Suryakumar Yadav',
+    'Rishabh Pant',
+    'Hardik Pandya',
+    'Ravindra Jadeja',
+    'Axar Patel',
+    'Kuldeep Yadav',
+    'Jasprit Bumrah',
+    'Mohammed Siraj',
+  ],
+  australia: [
+    'Travis Head',
+    'Mitchell Marsh',
+    'Steve Smith',
+    'Glenn Maxwell',
+    'Marcus Stoinis',
+    'Josh Inglis',
+    'Tim David',
+    'Pat Cummins',
+    'Mitchell Starc',
+    'Adam Zampa',
+    'Josh Hazlewood',
+  ],
+};
 
 function createEmptyBatter(name: string): BatsmanStats {
   return {
@@ -21,9 +71,30 @@ function createEmptyBatter(name: string): BatsmanStats {
     strikeRate: 0,
     isOut: false,
     wicketType: null,
+    dismissalText: null,
     isCurrent: false,
     isNonStriker: false,
   };
+}
+
+function formatDismissal(wicketType: string | null, bowler: string): string {
+  const type = (wicketType ?? 'WICKET').toUpperCase();
+  if (type === 'RUN_OUT') {
+    return 'run out';
+  }
+  if (type === 'BOWLED') {
+    return `b ${bowler}`;
+  }
+  if (type === 'LBW') {
+    return `lbw b ${bowler}`;
+  }
+  if (type === 'CAUGHT') {
+    return `c & b / caught b ${bowler}`;
+  }
+  if (type === 'STUMPED') {
+    return `st b ${bowler}`;
+  }
+  return `${type.toLowerCase()} b ${bowler}`;
 }
 
 export function deriveInningsSummary(
@@ -62,13 +133,25 @@ export function deriveInningsSummary(
       bowlers: [],
       currentBowler: null,
       recentDeliveries: [],
+      totalRuns: 0,
+      totalWickets: 0,
+      totalOvers: '0.0',
+      extras: { total: 0, wides: 0, noBalls: 0, byes: 0, legByes: 0 },
+      yetToBat: [],
+      fallOfWickets: [],
     };
   }
 
   const latestDelivery = scoped[scoped.length - 1];
 
-  // Batting aggregation in order of appearance (tracking both striker and non-striker)
+  // Batting aggregation + extras + fall of wickets in order of appearance
   const batsmanMap = new Map<string, BatsmanStats>();
+  const fallOfWickets: FallOfWicket[] = [];
+  const extras: ExtrasBreakdown = { total: 0, wides: 0, noBalls: 0, byes: 0, legByes: 0 };
+  let runningRuns = 0;
+  let runningWickets = 0;
+  let runningLegalBalls = 0;
+
   for (const d of scoped) {
     let strikerEntry = batsmanMap.get(d.batsman);
     if (!strikerEntry) {
@@ -79,6 +162,18 @@ export function deriveInningsSummary(
     if (d.nonStriker && !batsmanMap.has(d.nonStriker)) {
       batsmanMap.set(d.nonStriker, createEmptyBatter(d.nonStriker));
     }
+
+    const isLegal = d.extraType === 'NONE' || d.extraType === 'BYE' || d.extraType === 'LEG_BYE';
+    if (isLegal) {
+      runningLegalBalls += 1;
+    }
+
+    runningRuns += d.runsScored + d.extras;
+    extras.total += d.extras;
+    if (d.extraType === 'WIDE') extras.wides += d.extras;
+    else if (d.extraType === 'NO_BALL') extras.noBalls += d.extras;
+    else if (d.extraType === 'BYE') extras.byes += d.extras;
+    else if (d.extraType === 'LEG_BYE') extras.legByes += d.extras;
 
     strikerEntry.runs += d.runsScored;
     if (d.extraType !== 'WIDE') {
@@ -93,10 +188,21 @@ export function deriveInningsSummary(
       strikerEntry.ballsFaced > 0 ? (strikerEntry.runs / strikerEntry.ballsFaced) * 100 : 0;
 
     if (d.isWicket) {
+      runningWickets += 1;
       const dismissedName = d.dismissedBatsman || d.batsman;
       const dismissedEntry = batsmanMap.get(dismissedName) ?? strikerEntry;
       dismissedEntry.isOut = true;
       dismissedEntry.wicketType = d.wicketType;
+      dismissedEntry.dismissalText = formatDismissal(d.wicketType, d.bowler);
+
+      const ovCompleted = Math.floor(runningLegalBalls / 6);
+      const ovBalls = runningLegalBalls % 6;
+      fallOfWickets.push({
+        score: runningRuns,
+        wicketNumber: runningWickets,
+        batsman: dismissedName,
+        overLabel: `${ovCompleted}.${ovBalls} ov`,
+      });
     }
   }
 
@@ -200,6 +306,19 @@ export function deriveInningsSummary(
 
   const currentBowler = bowlers.find((b) => b.isCurrent) ?? null;
   const recentDeliveries = [...scoped].slice(-6).reverse();
+  const totalOversCompleted = Math.floor(runningLegalBalls / 6);
+  const totalOversBalls = runningLegalBalls % 6;
+  const totalOvers =
+    totalOversBalls === 0 ? `${totalOversCompleted}` : `${totalOversCompleted}.${totalOversBalls}`;
+
+  const configuredRoster = battingTeamA ? match.teamAPlayers ?? [] : match.teamBPlayers ?? [];
+  const roster =
+    configuredRoster.length > 0
+      ? configuredRoster
+      : BUILT_IN_LINEUPS[battingTeam.trim().toLowerCase()] ?? [];
+  const yetToBat = roster.filter(
+    (player) => !Array.from(batsmanMap.keys()).some((b) => b.toLowerCase() === player.toLowerCase()),
+  );
 
   return {
     innings: activeInnings,
@@ -210,6 +329,12 @@ export function deriveInningsSummary(
     bowlers,
     currentBowler,
     recentDeliveries,
+    totalRuns: runningRuns,
+    totalWickets: runningWickets,
+    totalOvers,
+    extras,
+    yetToBat,
+    fallOfWickets,
   };
 }
 

@@ -444,149 +444,202 @@ export function MatchDetailsModal({
 
           {/* SCORECARD TAB */}
           {activeTab === 'scorecard' && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               {deliveries.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-4 py-8 text-center text-sm text-slate-400">
                   No deliveries recorded yet for this match.
                 </div>
               ) : (
-                <>
-                  {summary.availableInnings.length > 1 && (
-                    <div className="flex flex-wrap gap-2" role="tablist" aria-label="Select innings scorecard">
-                      {summary.availableInnings.map((inn) => (
+                <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60">
+                  {/* Top Team / Innings Switcher */}
+                  <div
+                    className="grid border-b border-slate-800 bg-slate-950/80"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.max(1, summary.availableInnings.length)}, minmax(0, 1fr))`,
+                    }}
+                    role="tablist"
+                    aria-label="Select innings scorecard"
+                  >
+                    {summary.availableInnings.map((inn) => {
+                      const teamLabel = inn % 2 === 1 ? match.teamA : match.teamB;
+                      const label =
+                        summary.availableInnings.length > 2
+                          ? `${teamLabel} (Inn ${inn})`
+                          : teamLabel;
+                      const active = summary.innings === inn;
+                      return (
                         <button
                           key={inn}
                           type="button"
                           role="tab"
-                          aria-selected={summary.innings === inn}
+                          aria-selected={active}
                           onClick={() => setSelectedInnings(inn)}
-                          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                            summary.innings === inn
-                              ? 'bg-emerald-500 text-slate-950'
-                              : 'border border-slate-800 bg-slate-950 text-slate-300 hover:text-white'
+                          className={`border-b-2 py-3 text-center text-xs font-semibold transition sm:text-sm ${
+                            active
+                              ? 'border-white bg-slate-900/60 text-white'
+                              : 'border-transparent text-slate-400 hover:text-slate-200'
                           }`}
                         >
-                          Innings {inn}
+                          {label}
                         </button>
-                      ))}
+                      );
+                    })}
+                  </div>
+
+                  {/* Batting Table */}
+                  <div className="overflow-x-auto px-4 pt-3">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-800/80 text-xs text-slate-400">
+                          <th className="pb-2.5 pr-3 font-medium">Batting</th>
+                          <th className="pb-2.5 px-2 text-right font-medium">R</th>
+                          <th className="pb-2.5 px-2 text-right font-medium">B</th>
+                          <th className="pb-2.5 px-2 text-right font-medium">4s</th>
+                          <th className="pb-2.5 px-2 text-right font-medium">6s</th>
+                          <th className="pb-2.5 pl-2 text-right font-medium">S/R</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {summary.batsmen.map((batter) => (
+                          <tr key={batter.name}>
+                            <td className="py-3 pr-3">
+                              <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs font-bold text-slate-200">
+                                  {getInitials(batter.name)}
+                                </span>
+                                <div>
+                                  <span className="font-semibold text-white">
+                                    {batter.name}
+                                    {batter.isCurrent ? ' *' : ''}
+                                  </span>
+                                  <span className="block text-[11px] text-slate-400">
+                                    {batter.isOut
+                                      ? batter.dismissalText ?? `out (${batter.wicketType ?? 'WICKET'})`
+                                      : 'not out'}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-2 py-3 text-right font-mono font-bold text-white">
+                              {batter.runs}
+                            </td>
+                            <td className="px-2 py-3 text-right font-mono text-slate-300">
+                              {batter.ballsFaced}
+                            </td>
+                            <td className="px-2 py-3 text-right font-mono text-slate-300">
+                              {batter.fours}
+                            </td>
+                            <td className="px-2 py-3 text-right font-mono text-slate-300">
+                              {batter.sixes}
+                            </td>
+                            <td className="py-3 pl-2 text-right font-mono text-slate-300">
+                              {batter.strikeRate.toFixed(2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Extras & Total Runs Rows */}
+                  <div className="divide-y divide-slate-800/70 border-t border-slate-800/80 px-4 text-xs sm:text-sm">
+                    <div className="flex items-center justify-between py-3">
+                      <span className="text-slate-300">Extras</span>
+                      <span className="font-mono text-slate-200">
+                        <strong className="font-bold text-white">{summary.extras.total}</strong>{' '}
+                        <span className="text-xs text-slate-400">
+                          (W {summary.extras.wides}, NB {summary.extras.noBalls}, B{' '}
+                          {summary.extras.byes}, LB {summary.extras.legByes})
+                        </span>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between py-3">
+                      <span className="text-slate-300">Total runs</span>
+                      <span className="font-mono text-slate-200">
+                        <strong className="font-bold text-white">{summary.totalRuns}</strong>{' '}
+                        <span className="text-xs text-slate-400">
+                          ({summary.totalWickets} wkts, {summary.totalOvers} ov)
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Yet to Bat */}
+                  {summary.yetToBat.length > 0 && (
+                    <div className="border-t border-slate-800/80 px-4 py-3.5">
+                      <h4 className="text-xs font-semibold text-white">Yet to bat</h4>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                        {summary.yetToBat.join(', ')}
+                      </p>
                     </div>
                   )}
 
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
-                    <h4 className="mb-3 text-sm font-semibold text-white">
-                      {summary.battingTeam} — Batting (Innings {summary.innings})
-                    </h4>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs sm:text-sm">
-                        <thead>
-                          <tr className="border-b border-slate-800 text-slate-400">
-                            <th className="pb-2 pr-3 font-medium">Batter</th>
-                            <th className="pb-2 px-2 text-right font-medium">R</th>
-                            <th className="pb-2 px-2 text-right font-medium">B</th>
-                            <th className="pb-2 px-2 text-right font-medium">4s</th>
-                            <th className="pb-2 px-2 text-right font-medium">6s</th>
-                            <th className="pb-2 pl-2 text-right font-medium">SR</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800/60">
-                          {summary.batsmen.map((batter) => (
-                            <tr key={batter.name}>
-                              <td className="py-2 pr-3">
-                                <span className="font-medium text-white">
-                                  {batter.name}
-                                  {batter.isCurrent ? ' *' : ''}
-                                </span>
-                                <span className="block text-[11px] text-slate-400">
-                                  {batter.isOut ? (
-                                    `out (${batter.wicketType ?? 'WICKET'})`
-                                  ) : batter.isCurrent ? (
-                                    <span className="text-emerald-400">striker</span>
-                                  ) : batter.isNonStriker ? (
-                                    <span className="text-sky-400">non-striker</span>
-                                  ) : (
-                                    'not out'
-                                  )}
-                                </span>
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono font-semibold text-white">
-                                {batter.runs}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-300">
-                                {batter.ballsFaced}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-300">
-                                {batter.fours}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-300">
-                                {batter.sixes}
-                              </td>
-                              <td className="py-2 pl-2 text-right font-mono text-slate-300">
-                                {batter.strikeRate.toFixed(1)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                  {/* Fall of Wickets */}
+                  {summary.fallOfWickets.length > 0 && (
+                    <div className="border-t border-slate-800/80 px-4 py-3.5">
+                      <h4 className="text-xs font-semibold text-white">Fall of wickets</h4>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                        {summary.fallOfWickets.map((fow, idx) => (
+                          <span key={fow.wicketNumber}>
+                            {idx > 0 && ' · '}
+                            <strong className="font-semibold text-slate-200">
+                              {fow.score}/{fow.wicketNumber}
+                            </strong>{' '}
+                            ({fow.batsman}, {fow.overLabel})
+                          </span>
+                        ))}
+                      </p>
                     </div>
-                  </div>
+                  )}
 
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-sm font-semibold text-white">
-                        {summary.bowlingTeam} — Bowling
-                      </h4>
-                      {summary.currentBowler && (
-                        <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                          {match.currentBowler ? 'Current: ' : 'Last Over: '}
-                          {summary.currentBowler.name}
-                        </span>
-                      )}
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs sm:text-sm">
-                        <thead>
-                          <tr className="border-b border-slate-800 text-slate-400">
-                            <th className="pb-2 pr-3 font-medium">Bowler</th>
-                            <th className="pb-2 px-2 text-right font-medium">O</th>
-                            <th className="pb-2 px-2 text-right font-medium">B</th>
-                            <th className="pb-2 px-2 text-right font-medium">M</th>
-                            <th className="pb-2 px-2 text-right font-medium">R</th>
-                            <th className="pb-2 px-2 text-right font-medium">W</th>
-                            <th className="pb-2 pl-2 text-right font-medium">Econ</th>
+                  {/* Bowling Table */}
+                  <div className="overflow-x-auto border-t border-slate-800/80 px-4 pt-3 pb-2">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-800/80 text-xs text-slate-400">
+                          <th className="pb-2.5 pr-3 font-medium">Bowling</th>
+                          <th className="pb-2.5 px-2 text-right font-medium">O</th>
+                          <th className="pb-2.5 px-2 text-right font-medium">M</th>
+                          <th className="pb-2.5 px-2 text-right font-medium">R</th>
+                          <th className="pb-2.5 px-2 text-right font-medium">W</th>
+                          <th className="pb-2.5 pl-2 text-right font-medium">Econ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {summary.bowlers.map((bowler) => (
+                          <tr key={bowler.name}>
+                            <td className="py-3 pr-3">
+                              <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs font-bold text-slate-200">
+                                  {getInitials(bowler.name)}
+                                </span>
+                                <span className="font-medium text-white">
+                                  {bowler.name}
+                                  {bowler.isCurrent ? ' *' : ''}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-2 py-3 text-right font-mono text-slate-300">
+                              {bowler.overs}
+                            </td>
+                            <td className="px-2 py-3 text-right font-mono text-slate-300">
+                              {bowler.maidens}
+                            </td>
+                            <td className="px-2 py-3 text-right font-mono text-slate-300">
+                              {bowler.runsConceded}
+                            </td>
+                            <td className="px-2 py-3 text-right font-mono font-bold text-white">
+                              {bowler.wickets}
+                            </td>
+                            <td className="py-3 pl-2 text-right font-mono text-slate-300">
+                              {bowler.economy.toFixed(2)}
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800/60">
-                          {summary.bowlers.map((bowler) => (
-                            <tr key={bowler.name}>
-                              <td className="py-2 pr-3 font-medium text-white">
-                                {bowler.name}
-                                {bowler.isCurrent ? ' *' : ''}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-300">
-                                {bowler.overs}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-300">
-                                {bowler.legalBalls}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-300">
-                                {bowler.maidens}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono text-slate-300">
-                                {bowler.runsConceded}
-                              </td>
-                              <td className="px-2 py-2 text-right font-mono font-semibold text-white">
-                                {bowler.wickets}
-                              </td>
-                              <td className="py-2 pl-2 text-right font-mono text-slate-300">
-                                {bowler.economy.toFixed(2)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                </>
+                </div>
               )}
             </div>
           )}

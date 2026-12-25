@@ -64,6 +64,7 @@ export interface BatsmanStats {
   strikeRate: number;
   isOut: boolean;
   wicketType: string | null;
+  dismissalText?: string | null;
   isCurrent: boolean;
   isNonStriker: boolean;
 }
