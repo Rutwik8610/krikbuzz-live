@@ -14,6 +14,8 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -36,6 +38,7 @@ public class MatchAiService {
 	private final BallRepository ballRepository;
 	private final MatchContextBuilder contextBuilder;
 	private final LlmClient llmClient;
+	private final String askApiKey;
 	private final ConcurrentHashMap<String, Deque<Instant>> requestTimestamps = new ConcurrentHashMap<>();
 
 	public MatchAiService(
@@ -43,10 +46,21 @@ public class MatchAiService {
 			BallRepository ballRepository,
 			MatchContextBuilder contextBuilder,
 			LlmClient llmClient) {
+		this(matchRepository, ballRepository, contextBuilder, llmClient, "");
+	}
+
+	@Autowired
+	public MatchAiService(
+			MatchRepository matchRepository,
+			BallRepository ballRepository,
+			MatchContextBuilder contextBuilder,
+			LlmClient llmClient,
+			@Value("${app.ai.ask-api-key:}") String askApiKey) {
 		this.matchRepository = matchRepository;
 		this.ballRepository = ballRepository;
 		this.contextBuilder = contextBuilder;
 		this.llmClient = llmClient;
+		this.askApiKey = askApiKey == null ? "" : askApiKey.trim();
 	}
 
 	public AskMatchResponse askMatch(String matchId, String callerKey, AskMatchRequest request) {
@@ -59,7 +73,9 @@ public class MatchAiService {
 		String contextJson = contextBuilder.buildContextJson(match, deliveries);
 		String userPrompt = "MATCH_CONTEXT:\n" + contextJson + "\n\nQUESTION:\n" + request.question().trim();
 
-		String answer = llmClient.generateAnswer(SYSTEM_PROMPT, userPrompt);
+		String answer = (!askApiKey.isEmpty() && llmClient instanceof HttpLlmClient httpClient)
+				? httpClient.generateAnswerWithKey(SYSTEM_PROMPT, userPrompt, askApiKey)
+				: llmClient.generateAnswer(SYSTEM_PROMPT, userPrompt);
 
 		return new AskMatchResponse(
 				matchId,

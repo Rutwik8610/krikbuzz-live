@@ -10,32 +10,32 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "app.predictions.points")
 public class PredictionPointsProperties {
 
-	private int matchWinner = 50;
-	private int topBatsman = 40;
-	private int highestWicketTaker = 40;
-	private int totalMatchRunsExact = 60;
-	private int totalMatchRunsClose10 = 35;
-	private int totalMatchRunsClose25 = 15;
+	private int matchWinner = 20;
+	private int topBatsman = 20;
+	private int highestWicketTaker = 20;
+	private int totalMatchRunsExact = 20;
+	private int totalMatchRunsClose10 = 10;
+	private int totalMatchRunsClose25 = 5;
 
-	private int nextBallRuns = 25;
-	private int nextBallWicket = 30;
-	private int nextBallBoundary = 20;
-	private int nextBallSix = 30;
+	private int nextBallRuns = 10;
+	private int nextBallWicket = 10;
+	private int nextBallBoundary = 10;
+	private int nextBallSix = 10;
 
-	private int nextOverRunsExact = 35;
-	private int nextOverRunsRange = 20;
-	private int nextOverSix = 20;
-	private int nextOverFour = 15;
-	private int nextOverWicket = 20;
-	private int nextOverWicketCount = 25;
-	private int nextOverExtrasExact = 25;
-	private int nextOverExtrasRange = 15;
+	private int nextOverRunsExact = 10;
+	private int nextOverRunsRange = 5;
+	private int nextOverSix = 10;
+	private int nextOverFour = 10;
+	private int nextOverWicket = 10;
+	private int nextOverWicketCount = 10;
+	private int nextOverExtrasExact = 10;
+	private int nextOverExtrasRange = 5;
 
-	private int inningsPowerplayRunsExact = 45;
-	private int inningsPowerplayRunsClose = 25;
-	private int inningsTotalRunsExact = 60;
-	private int inningsTotalRunsClose = 30;
-	private int inningsTotalWickets = 35;
+	private int inningsPowerplayRunsExact = 20;
+	private int inningsPowerplayRunsClose = 10;
+	private int inningsTotalRunsExact = 20;
+	private int inningsTotalRunsClose = 10;
+	private int inningsTotalWickets = 20;
 
 	public int getMatchWinner() {
 		return matchWinner;

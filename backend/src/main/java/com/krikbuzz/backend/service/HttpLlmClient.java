@@ -53,13 +53,20 @@ public class HttpLlmClient implements LlmClient {
 
 	@Override
 	public String generateAnswer(String systemPrompt, String userPrompt) {
-		if (apiKey.isEmpty()) {
-			throw new AiProviderException("AI provider is not configured (AI_API_KEY is missing)");
+		return generateAnswerWithKey(systemPrompt, userPrompt, this.apiKey);
+	}
+
+	public String generateAnswerWithKey(String systemPrompt, String userPrompt, String apiKeyOverride) {
+		String effectiveKey = (apiKeyOverride != null && !apiKeyOverride.isBlank())
+				? apiKeyOverride.trim()
+				: this.apiKey;
+		if (effectiveKey.isEmpty()) {
+			throw new AiProviderException("AI provider is not configured (API key is missing)");
 		}
 
 		HttpRequest request = "gemini".equals(provider)
-				? buildGeminiRequest(systemPrompt, userPrompt)
-				: buildOpenAiCompatibleRequest(systemPrompt, userPrompt);
+				? buildGeminiRequest(systemPrompt, userPrompt, effectiveKey)
+				: buildOpenAiCompatibleRequest(systemPrompt, userPrompt, effectiveKey);
 
 		try {
 			HttpResponse<String> response =
@@ -96,13 +103,14 @@ public class HttpLlmClient implements LlmClient {
 		return model;
 	}
 
-	private HttpRequest buildGeminiRequest(String systemPrompt, String userPrompt) {
+	private HttpRequest buildGeminiRequest(
+			String systemPrompt, String userPrompt, String effectiveKey) {
 		Map<String, Object> body = Map.of(
 				"systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))),
 				"contents", List.of(Map.of("parts", List.of(Map.of("text", userPrompt)))),
 				"generationConfig", Map.of("temperature", 0.2, "maxOutputTokens", 300));
 
-		String url = baseUrl + "/models/" + model + ":generateContent?key=" + apiKey;
+		String url = baseUrl + "/models/" + model + ":generateContent?key=" + effectiveKey;
 		return HttpRequest.newBuilder()
 				.uri(URI.create(url))
 				.timeout(Duration.ofMillis(timeoutMs))
@@ -111,7 +119,8 @@ public class HttpLlmClient implements LlmClient {
 				.build();
 	}
 
-	private HttpRequest buildOpenAiCompatibleRequest(String systemPrompt, String userPrompt) {
+	private HttpRequest buildOpenAiCompatibleRequest(
+			String systemPrompt, String userPrompt, String effectiveKey) {
 		Map<String, Object> body = Map.of(
 				"model", model,
 				"temperature", 0.2,
@@ -125,7 +134,7 @@ public class HttpLlmClient implements LlmClient {
 				.uri(URI.create(url))
 				.timeout(Duration.ofMillis(timeoutMs))
 				.header("Content-Type", "application/json")
-				.header("Authorization", "Bearer " + apiKey)
+				.header("Authorization", "Bearer " + effectiveKey)
 				.POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
 				.build();
 	}

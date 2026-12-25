@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,7 @@ public class InningsSummaryService {
 	private final BallRepository ballRepository;
 	private final LlmClient llmClient;
 	private final MatchUpdatePublisher matchUpdatePublisher;
+	private final String commentaryApiKey;
 
 	public InningsSummaryService(
 			InningsSummaryRepository summaryRepository,
@@ -49,11 +52,23 @@ public class InningsSummaryService {
 			BallRepository ballRepository,
 			LlmClient llmClient,
 			MatchUpdatePublisher matchUpdatePublisher) {
+		this(summaryRepository, matchRepository, ballRepository, llmClient, matchUpdatePublisher, "");
+	}
+
+	@Autowired
+	public InningsSummaryService(
+			InningsSummaryRepository summaryRepository,
+			MatchRepository matchRepository,
+			BallRepository ballRepository,
+			LlmClient llmClient,
+			MatchUpdatePublisher matchUpdatePublisher,
+			@Value("${app.ai.commentary-api-key:}") String commentaryApiKey) {
 		this.summaryRepository = summaryRepository;
 		this.matchRepository = matchRepository;
 		this.ballRepository = ballRepository;
 		this.llmClient = llmClient;
 		this.matchUpdatePublisher = matchUpdatePublisher;
+		this.commentaryApiKey = commentaryApiKey == null ? "" : commentaryApiKey.trim();
 	}
 
 	public List<InningsSummaryResponse> getSummariesForMatch(String matchId) {
@@ -96,7 +111,9 @@ public class InningsSummaryService {
 
 		try {
 			String prompt = buildPrompt(match, completedInnings, stats);
-			String raw = llmClient.generateAnswer(SYSTEM_PROMPT, prompt);
+			String raw = (!commentaryApiKey.isEmpty() && llmClient instanceof HttpLlmClient httpClient)
+					? httpClient.generateAnswerWithKey(SYSTEM_PROMPT, prompt, commentaryApiKey)
+					: llmClient.generateAnswer(SYSTEM_PROMPT, prompt);
 			ParsedAiSummary parsed = parseAiResponse(raw, stats);
 			summaryText = parsed.summaryText();
 			highlights = parsed.highlights();

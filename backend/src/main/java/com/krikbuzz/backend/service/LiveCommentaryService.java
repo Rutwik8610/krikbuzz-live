@@ -12,6 +12,8 @@ import com.krikbuzz.backend.websocket.MatchUpdatePublisher;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -36,16 +38,28 @@ public class LiveCommentaryService {
 	private final MatchRepository matchRepository;
 	private final LlmClient llmClient;
 	private final MatchUpdatePublisher matchUpdatePublisher;
+	private final String commentaryApiKey;
 
 	public LiveCommentaryService(
 			CommentaryRepository commentaryRepository,
 			MatchRepository matchRepository,
 			LlmClient llmClient,
 			MatchUpdatePublisher matchUpdatePublisher) {
+		this(commentaryRepository, matchRepository, llmClient, matchUpdatePublisher, "");
+	}
+
+	@Autowired
+	public LiveCommentaryService(
+			CommentaryRepository commentaryRepository,
+			MatchRepository matchRepository,
+			LlmClient llmClient,
+			MatchUpdatePublisher matchUpdatePublisher,
+			@Value("${app.ai.commentary-api-key:}") String commentaryApiKey) {
 		this.commentaryRepository = commentaryRepository;
 		this.matchRepository = matchRepository;
 		this.llmClient = llmClient;
 		this.matchUpdatePublisher = matchUpdatePublisher;
+		this.commentaryApiKey = commentaryApiKey == null ? "" : commentaryApiKey.trim();
 	}
 
 	public List<CommentaryResponse> getCommentaryForMatch(String matchId) {
@@ -84,7 +98,9 @@ public class LiveCommentaryService {
 		boolean aiGenerated;
 		try {
 			String prompt = buildDeliveryPrompt(match, delivery);
-			commentaryText = llmClient.generateAnswer(SYSTEM_PROMPT, prompt);
+			commentaryText = (!commentaryApiKey.isEmpty() && llmClient instanceof HttpLlmClient httpClient)
+					? httpClient.generateAnswerWithKey(SYSTEM_PROMPT, prompt, commentaryApiKey)
+					: llmClient.generateAnswer(SYSTEM_PROMPT, prompt);
 			aiGenerated = true;
 		} catch (Exception ex) {
 			log.debug("AI commentary unavailable for delivery {}; using fallback: {}",
