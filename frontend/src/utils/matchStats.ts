@@ -32,6 +32,27 @@ export interface InningsSummary {
   fallOfWickets: FallOfWicket[];
 }
 
+const BUILT_IN_ROLES: Record<string, { captain: string; wicketkeeper: string }> = {
+  india: { captain: 'Rohit Sharma', wicketkeeper: 'Rishabh Pant' },
+  australia: { captain: 'Pat Cummins', wicketkeeper: 'Josh Inglis' },
+};
+
+export function getPlayerRoleSuffix(teamName: string, playerName: string): string {
+  const roles = BUILT_IN_ROLES[teamName.trim().toLowerCase()];
+  if (!roles) {
+    return '';
+  }
+  const normalized = playerName.trim().toLowerCase();
+  const tags: string[] = [];
+  if (roles.captain.toLowerCase() === normalized) {
+    tags.push('(C)');
+  }
+  if (roles.wicketkeeper.toLowerCase() === normalized) {
+    tags.push('(Wk)');
+  }
+  return tags.length > 0 ? ` ${tags.join(' ')}` : '';
+}
+
 const BUILT_IN_LINEUPS: Record<string, string[]> = {
   india: [
     'Rohit Sharma',

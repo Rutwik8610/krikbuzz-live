@@ -1,5 +1,17 @@
 import { useState } from 'react';
-import { Activity, LogIn, LogOut, Menu, ShieldCheck, Trophy, User, UserPlus, X } from 'lucide-react';
+import {
+  Activity,
+  Download,
+  LogIn,
+  LogOut,
+  Menu,
+  ShieldCheck,
+  Trophy,
+  User,
+  UserPlus,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 import type { HealthCheckResult } from '../types/match';
 
@@ -11,6 +23,9 @@ interface NavbarProps {
   onNavigate: (section: NavSection) => void;
   onLogout: () => void;
   health: HealthCheckResult | null;
+  isOffline?: boolean;
+  canInstall?: boolean;
+  onInstall?: () => void;
 }
 
 export function Navbar({
@@ -19,6 +34,9 @@ export function Navbar({
   onNavigate,
   onLogout,
   health,
+  isOffline = false,
+  canInstall = false,
+  onInstall,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -99,18 +117,36 @@ export function Navbar({
         </nav>
 
         <div className="hidden items-center gap-2.5 md:flex">
-          {health && (
-            <span
-              title={health.message}
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${
-                health.ok
-                  ? 'bg-emerald-500/10 text-emerald-300 ring-emerald-500/30'
-                  : 'bg-amber-500/10 text-amber-300 ring-amber-500/30'
-              }`}
-            >
-              <Activity className="h-3.5 w-3.5" />
-              {health.ok ? 'API Online' : 'API Status'}
+          {isOffline ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-500/30">
+              <WifiOff className="h-3.5 w-3.5" />
+              Offline Cache
             </span>
+          ) : (
+            health && (
+              <span
+                title={health.message}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ${
+                  health.ok
+                    ? 'bg-emerald-500/10 text-emerald-300 ring-emerald-500/30'
+                    : 'bg-amber-500/10 text-amber-300 ring-amber-500/30'
+                }`}
+              >
+                <Activity className="h-3.5 w-3.5" />
+                {health.ok ? 'API Online' : 'API Status'}
+              </span>
+            )
+          )}
+
+          {canInstall && onInstall && (
+            <button
+              type="button"
+              onClick={onInstall}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Install
+            </button>
           )}
 
           {user ? (

@@ -1,11 +1,23 @@
 import { useEffect, useState } from 'react';
-import { Loader2, RefreshCw, Sparkles, Trophy, Wifi, WifiOff, X } from 'lucide-react';
+import { Bell, BellOff, Loader2, RefreshCw, Sparkles, Trophy, Wifi, WifiOff, X } from 'lucide-react';
+import {
+  getNotificationPermission,
+  isMatchWicketAlertEnabled,
+  isNotificationSupported,
+  requestNotificationPermission,
+  setMatchWicketAlertEnabled,
+} from '../utils/wicketNotifications';
 import type { AuthUser } from '../types/auth';
 import type { ChatMessage } from '../types/chat';
 import type { CommentaryEntry } from '../types/commentary';
 import type { Delivery, Match, SocketConnectionState } from '../types/match';
 import type { InningsSummary } from '../types/summary';
-import { deriveAllInningsSummaries, deriveInningsSummary, deriveTopPerformer } from '../utils/matchStats';
+import {
+  deriveAllInningsSummaries,
+  deriveInningsSummary,
+  deriveTopPerformer,
+  getPlayerRoleSuffix,
+} from '../utils/matchStats';
 import { AskMatchPanel } from './AskMatchPanel';
 import { FanChat } from './FanChat';
 import { PredictionsPanel } from './PredictionsPanel';
@@ -86,10 +98,41 @@ export function MatchDetailsModal({
 }: MatchDetailsModalProps) {
   const [activeTab, setActiveTab] = useState<DetailTab>('summary');
   const [selectedInnings, setSelectedInnings] = useState<number | undefined>(undefined);
+  const [wicketAlertsOn, setWicketAlertsOn] = useState(false);
+  const [alertStatusNote, setAlertStatusNote] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedInnings(match?.currentInnings);
+    setWicketAlertsOn(match ? isMatchWicketAlertEnabled(match.id) : false);
+    setAlertStatusNote(null);
   }, [match?.id, match?.currentInnings]);
+
+  const handleToggleWicketAlerts = async () => {
+    if (!match) return;
+    if (!isNotificationSupported()) {
+      setAlertStatusNote('Browser notifications are not supported in this browser.');
+      return;
+    }
+    if (wicketAlertsOn) {
+      setMatchWicketAlertEnabled(match.id, false);
+      setWicketAlertsOn(false);
+      setAlertStatusNote(null);
+      return;
+    }
+    const perm =
+      getNotificationPermission() === 'granted'
+        ? 'granted'
+        : await requestNotificationPermission();
+    if (perm === 'granted') {
+      setMatchWicketAlertEnabled(match.id, true);
+      setWicketAlertsOn(true);
+      setAlertStatusNote(null);
+    } else {
+      setMatchWicketAlertEnabled(match.id, false);
+      setWicketAlertsOn(false);
+      setAlertStatusNote('Notification permission denied. Enable notifications in browser settings.');
+    }
+  };
 
   useEffect(() => {
     setActiveTab('summary');
@@ -171,6 +214,20 @@ export function MatchDetailsModal({
               )}
               <button
                 type="button"
+                onClick={() => void handleToggleWicketAlerts()}
+                aria-pressed={wicketAlertsOn}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                  wicketAlertsOn
+                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                    : 'border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+                title={wicketAlertsOn ? 'Disable wicket push alerts' : 'Enable wicket push alerts'}
+              >
+                {wicketAlertsOn ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">Wickets</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => onRefresh(match.id)}
                 disabled={loading}
                 className="rounded-lg border border-slate-700 p-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
@@ -224,6 +281,10 @@ export function MatchDetailsModal({
               </div>
             </div>
           </div>
+
+          {alertStatusNote && (
+            <p className="mt-2 text-center text-xs text-amber-300">{alertStatusNote}</p>
+          )}
 
           {/* Result / Target / Toss Subtitle */}
           <div className="mt-4 space-y-1 text-center">
@@ -510,6 +571,11 @@ export function MatchDetailsModal({
                                 <div>
                                   <span className="font-semibold text-white">
                                     {batter.name}
+                                    {getPlayerRoleSuffix(summary.battingTeam, batter.name) && (
+                                      <span className="font-normal text-slate-400">
+                                        {getPlayerRoleSuffix(summary.battingTeam, batter.name)}
+                                      </span>
+                                    )}
                                     {batter.isCurrent ? ' *' : ''}
                                   </span>
                                   <span className="block text-[11px] text-slate-400">
@@ -569,7 +635,9 @@ export function MatchDetailsModal({
                     <div className="border-t border-slate-800/80 px-4 py-3.5">
                       <h4 className="text-xs font-semibold text-white">Yet to bat</h4>
                       <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                        {summary.yetToBat.join(', ')}
+                        {summary.yetToBat
+                          .map((p) => `${p}${getPlayerRoleSuffix(summary.battingTeam, p)}`)
+                          .join(', ')}
                       </p>
                     </div>
                   )}
@@ -615,6 +683,11 @@ export function MatchDetailsModal({
                                 </span>
                                 <span className="font-medium text-white">
                                   {bowler.name}
+                                  {getPlayerRoleSuffix(summary.bowlingTeam, bowler.name) && (
+                                    <span className="font-normal text-slate-400">
+                                      {getPlayerRoleSuffix(summary.bowlingTeam, bowler.name)}
+                                    </span>
+                                  )}
                                   {bowler.isCurrent ? ' *' : ''}
                                 </span>
                               </div>

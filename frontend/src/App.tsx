@@ -16,6 +16,18 @@ import { getChatHistory, sendChatMessage } from './services/chatApi';
 import { getMatchCommentary } from './services/commentaryApi';
 import { getMatchInningsSummaries } from './services/summaryApi';
 import {
+  cacheMatchSnapshot,
+  cacheMatches,
+  getCachedMatchSnapshot,
+  getCachedMatches,
+} from './utils/offlineCache';
+import { sendWicketNotification } from './utils/wicketNotifications';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+import {
   checkHealth,
   createMatch,
   getMatchById,
@@ -89,6 +101,11 @@ export function App() {
 
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
   const [notification, setNotification] = useState<NotificationState | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+  const [installPromptEvent, setInstallPromptEvent] =
+    useState<BeforeInstallPromptEvent | null>(null);
 
   const matchesSectionRef = useRef<HTMLElement | null>(null);
 
@@ -105,8 +122,21 @@ export function App() {
       ]);
       setAllMatches(all);
       setDisplayedMatches(filtered);
+      cacheMatches(all);
     } catch (error) {
-      if (!silent) {
+      const cached = getCachedMatches();
+      if (cached && cached.length > 0) {
+        setAllMatches(cached);
+        setDisplayedMatches(
+          filter === 'ALL' ? cached : cached.filter((m) => m.status === filter),
+        );
+        if (!silent) {
+          setNotification({
+            type: 'info',
+            message: 'Offline mode: showing cached match data.',
+          });
+        }
+      } else if (!silent) {
         const message =
           error instanceof Error ? error.message : 'Unable to load matches from backend.';
         setListError(message);
@@ -153,17 +183,40 @@ export function App() {
   };
 
   const fetchMatchAndDeliveries = useCallback(async (id: string) => {
-    const [freshMatch, deliveries, matchCommentary, matchSummaries] = await Promise.all([
-      getMatchById(id),
-      getMatchDeliveries(id),
-      getMatchCommentary(id).catch(() => [] as CommentaryEntry[]),
-      getMatchInningsSummaries(id).catch(() => [] as InningsSummary[]),
-    ]);
-    setSelectedMatch(freshMatch);
-    setSelectedDeliveries(deliveries);
-    setCommentaries(matchCommentary);
-    setInningsSummaries(matchSummaries);
-    setDeliveriesError(null);
+    try {
+      const [freshMatch, deliveries, matchCommentary, matchSummaries] = await Promise.all([
+        getMatchById(id),
+        getMatchDeliveries(id),
+        getMatchCommentary(id).catch(() => [] as CommentaryEntry[]),
+        getMatchInningsSummaries(id).catch(() => [] as InningsSummary[]),
+      ]);
+      setSelectedMatch(freshMatch);
+      setSelectedDeliveries(deliveries);
+      setCommentaries(matchCommentary);
+      setInningsSummaries(matchSummaries);
+      setDeliveriesError(null);
+      cacheMatchSnapshot(id, {
+        match: freshMatch,
+        deliveries,
+        commentaries: matchCommentary,
+        summaries: matchSummaries,
+      });
+    } catch (error) {
+      const cached = getCachedMatchSnapshot(id);
+      if (cached) {
+        setSelectedMatch(cached.match);
+        setSelectedDeliveries(cached.deliveries);
+        setCommentaries(cached.commentaries);
+        setInningsSummaries(cached.summaries);
+        setDeliveriesError(null);
+        setNotification({
+          type: 'info',
+          message: 'Offline mode: showing cached scorecard. Updates will sync when online.',
+        });
+      } else {
+        throw error;
+      }
+    }
   }, []);
 
   const selectedMatchId = selectedMatch?.id;
@@ -191,7 +244,14 @@ export function App() {
           }
         : m;
 
-    setSelectedMatch((prev) => (prev ? mergeMatch(prev) : prev));
+    setSelectedMatch((prev) => {
+      if (!prev) return prev;
+      const merged = mergeMatch(prev);
+      if (event.delivery.isWicket) {
+        sendWicketNotification(merged, event.delivery);
+      }
+      return merged;
+    });
     setAllMatches((prev) => prev.map(mergeMatch));
     setDisplayedMatches((prev) => prev.map(mergeMatch));
 
@@ -340,6 +400,50 @@ export function App() {
     setNotification({ type: 'info', message: 'You have been logged out.' });
   };
 
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOffline(false);
+      void checkHealth().then(setHealth);
+      void loadDashboardData(statusFilter, true);
+      if (selectedMatchId) {
+        void fetchMatchAndDeliveries(selectedMatchId).catch(() => undefined);
+      }
+      setNotification({
+        type: 'success',
+        message: 'Back online — synced latest match updates.',
+      });
+    };
+    const handleOffline = () => {
+      setIsOffline(true);
+      setNotification({
+        type: 'info',
+        message: 'You are offline. Cached scorecards remain available.',
+      });
+    };
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPromptEvent(event as BeforeInstallPromptEvent);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    };
+  }, [fetchMatchAndDeliveries, loadDashboardData, selectedMatchId, statusFilter]);
+
+  const handleInstallPwa = async () => {
+    if (!installPromptEvent) return;
+    await installPromptEvent.prompt();
+    const choice = await installPromptEvent.userChoice;
+    if (choice.outcome === 'accepted') {
+      setInstallPromptEvent(null);
+    }
+  };
+
   const liveCount = allMatches.filter((m) => m.status === 'LIVE').length;
   const upcomingCount = allMatches.filter((m) => m.status === 'UPCOMING').length;
 
@@ -351,6 +455,9 @@ export function App() {
         onNavigate={handleNavigate}
         onLogout={handleLogout}
         health={health}
+        isOffline={isOffline}
+        canInstall={installPromptEvent !== null}
+        onInstall={() => void handleInstallPwa()}
       />
 
       <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
