@@ -13,9 +13,13 @@ import com.krikbuzz.backend.model.MatchType;
 import com.krikbuzz.backend.repository.BallRepository;
 import com.krikbuzz.backend.repository.MatchRepository;
 import com.krikbuzz.backend.service.ScoringService;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -95,5 +99,59 @@ class MatchWebSocketIntegrationTest {
 		assertEquals(0.1, event.teamAOvers());
 		assertEquals(1L, event.delivery().sequenceNumber());
 		assertEquals("Rohit Sharma", event.delivery().batsman());
+	}
+
+	@Test
+	void broadcastsDeliveryTo50ConcurrentClientsWithinOneSecond() throws Exception {
+		Match match = matchRepository.save(new Match("India", "Australia", "Wankhede", MatchType.T20));
+		createdMatchId = match.getId();
+
+		int clientCount = 50;
+		StandardWebSocketClient client = new StandardWebSocketClient();
+		String wsUrl = "ws://localhost:" + port + "/ws/matches/" + createdMatchId;
+
+		CountDownLatch receivedLatch = new CountDownLatch(clientCount);
+		AtomicInteger validPayloads = new AtomicInteger(0);
+		List<WebSocketSession> sessions = new ArrayList<>(clientCount);
+
+		try {
+			for (int i = 0; i < clientCount; i++) {
+				WebSocketSession s = client.execute(new TextWebSocketHandler() {
+					@Override
+					protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+						try {
+							MatchUpdateEvent event = objectMapper.readValue(
+									message.getPayload(), MatchUpdateEvent.class);
+							if (event.delivery() != null && event.delivery().sequenceNumber() == 1L) {
+								validPayloads.incrementAndGet();
+								receivedLatch.countDown();
+							}
+						} catch (Exception ignored) {
+							// Ignore non-delivery events (e.g. async commentary)
+						}
+					}
+				}, wsUrl).get(5, TimeUnit.SECONDS);
+				sessions.add(s);
+			}
+
+			long startNs = System.nanoTime();
+			scoringService.recordDelivery(
+					createdMatchId,
+					new RecordDeliveryRequest(
+							"Rohit Sharma", "Mitchell Starc", 4, 0, ExtraType.NONE, false, null, "Four!"));
+
+			boolean allReceived = receivedLatch.await(1, TimeUnit.SECONDS);
+			long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
+			System.out.println("50-client WebSocket fan-out completed in " + elapsedMs + " ms");
+
+			assertTrue(allReceived, "All 50 clients must receive the delivery within 1 second (elapsed=" + elapsedMs + " ms)");
+			assertEquals(clientCount, validPayloads.get());
+		} finally {
+			for (WebSocketSession s : sessions) {
+				if (s.isOpen()) {
+					s.close();
+				}
+			}
+		}
 	}
 }
