@@ -92,4 +92,19 @@ class AdminServiceTest {
 
 		assertEquals(UserRole.FAN, updated.role());
 	}
+
+	@Test
+	void updateUserRolePreventsDemotingPrimaryAdminEvenWhenOtherAdminsExist() {
+		User primaryAdmin = new User("primary_admin", "primary@krikbuzz.local", "$2a$10$hash", UserRole.ADMIN);
+		primaryAdmin.setId("u-admin-1");
+
+		when(userRepository.findById("u-admin-1")).thenReturn(Optional.of(primaryAdmin));
+		when(userRepository.countByRole(UserRole.ADMIN)).thenReturn(3L);
+		when(userRepository.findFirstByRoleOrderByCreatedAtAsc(UserRole.ADMIN))
+				.thenReturn(Optional.of(primaryAdmin));
+
+		assertThrows(ResourceConflictException.class,
+				() -> adminService.updateUserRole("u-admin-1", UserRole.FAN));
+		verify(userRepository, never()).save(any());
+	}
 }
