@@ -70,6 +70,13 @@ public class AdminService {
 			if (adminCount <= 1) {
 				throw new ResourceConflictException("Cannot remove the last ADMIN account");
 			}
+			boolean isPrimaryAdmin = userRepository
+					.findFirstByRoleOrderByCreatedAtAsc(UserRole.ADMIN)
+					.map(primary -> primary.getId().equals(user.getId()))
+					.orElse(false);
+			if (isPrimaryAdmin) {
+				throw new ResourceConflictException("Cannot demote the primary ADMIN account");
+			}
 		}
 
 		user.setRole(newRole);

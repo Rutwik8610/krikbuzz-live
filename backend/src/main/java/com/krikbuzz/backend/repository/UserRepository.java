@@ -41,4 +41,9 @@ public interface UserRepository extends MongoRepository<User, String> {
 	 */
 	Page<User> findByRoleOrderByPredictionPointsDescCorrectPredictionsDescUsernameAsc(
 			UserRole role, Pageable pageable);
+
+	/**
+	 * Finds the earliest registered user holding the given role (used to identify the primary ADMIN).
+	 */
+	Optional<User> findFirstByRoleOrderByCreatedAtAsc(UserRole role);
 }

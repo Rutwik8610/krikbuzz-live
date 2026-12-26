@@ -610,27 +610,54 @@ export function AdminDashboard({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
-                    {users.map((u) => (
-                      <tr key={u.id}>
-                        <td className="py-3 pr-4 font-medium text-white">{u.username}</td>
-                        <td className="py-3 pr-4 text-slate-300">{u.email}</td>
-                        <td className="py-3 pr-4 text-slate-400">
-                          {new Date(u.createdAt).toLocaleDateString()}
-                        </td>
-                        <td className="py-3">
-                          <select
-                            aria-label={`Role for ${u.username}`}
-                            value={u.role}
-                            disabled={busyUserId === u.id}
-                            onChange={(e) => void handleRoleChange(u.id, e.target.value as UserRole)}
-                            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none disabled:opacity-50"
-                          >
-                            <option value="FAN">FAN</option>
-                            <option value="ADMIN">ADMIN</option>
-                          </select>
-                        </td>
-                      </tr>
-                    ))}
+                    {(() => {
+                      const primaryAdmin = [...users]
+                        .filter((userItem) => userItem.role === 'ADMIN')
+                        .sort(
+                          (a, b) =>
+                            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+                        )[0];
+                      const primaryAdminId = primaryAdmin?.id;
+
+                      return users.map((u) => {
+                        const isPrimaryAdmin = u.id === primaryAdminId;
+                        return (
+                          <tr key={u.id}>
+                            <td className="py-3 pr-4 font-medium text-white">
+                              {u.username}
+                              {isPrimaryAdmin && (
+                                <span className="ml-2 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-500/30">
+                                  Primary
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 pr-4 text-slate-300">{u.email}</td>
+                            <td className="py-3 pr-4 text-slate-400">
+                              {new Date(u.createdAt).toLocaleDateString()}
+                            </td>
+                            <td className="py-3">
+                              <select
+                                aria-label={`Role for ${u.username}`}
+                                value={u.role}
+                                disabled={busyUserId === u.id || isPrimaryAdmin}
+                                title={
+                                  isPrimaryAdmin
+                                    ? 'Primary admin role cannot be changed'
+                                    : undefined
+                                }
+                                onChange={(e) =>
+                                  void handleRoleChange(u.id, e.target.value as UserRole)
+                                }
+                                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none disabled:opacity-50"
+                              >
+                                <option value="FAN">FAN</option>
+                                <option value="ADMIN">ADMIN</option>
+                              </select>
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
                   </tbody>
                 </table>
               </div>
